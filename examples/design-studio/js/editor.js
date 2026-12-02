@@ -508,7 +508,7 @@ store.on((reason) => {
   view.render();
   if (reason !== "drag" && reason !== "zoom") {
     toolbar.render();
-    panels.refresh();
+    panels.refresh(reason);
   }
   renderChrome();
   if (reason === "saved") {

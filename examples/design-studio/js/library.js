@@ -1,6 +1,7 @@
 // Original content library: illustrations, text presets and templates.
 // Everything here is drawn in code for this project; no third-party assets.
 
+import { BUILTIN_BRANDS, styleProps } from "./brand.js";
 import {
   createImage,
   createLine,
@@ -500,6 +501,215 @@ export const TEMPLATES = [
     },
   },
 ];
+
+/**
+ * "Never knew you like that" reel covers, laid out on a 1536×2720 grid and
+ * scaled to the page. Text effects: letter-spaced brand line, distressed
+ * heavy condensed title, offset echo shadow (version B). Drop a photo on the
+ * page and use "Fill page" to put it behind everything.
+ */
+function reelText(W, H, { brand, line1, line2, echo }) {
+  const s = W / 1536;
+  const y = (v) => (v / 2720) * H;
+  const title = {
+    fontFamily: "Anton",
+    align: "center",
+    lineHeight: 1,
+    x: 0,
+    w: W,
+    stretch: 112,
+    distress: { amount: 80, scale: 3.2, seed: 11 },
+  };
+  return [
+    createText({
+      text: "HUBS BEATS",
+      fontFamily: "Barlow",
+      fontSize: 62 * s,
+      color: brand,
+      letterSpacing: 400,
+      lineHeight: 1,
+      x: 0,
+      y: y(echo ? 406 : 349),
+      w: W,
+    }),
+    createText({
+      ...title,
+      text: "NEVER KNEW YOU",
+      fontSize: (echo ? 170 : 182) * s,
+      letterSpacing: echo ? 5 : 0,
+      color: line1,
+      outline: { width: 5 * s, color: line1 },
+      y: y(echo ? 1711 : 1683),
+    }),
+    createText({
+      ...title,
+      text: "LIKE THAT",
+      fontSize: (echo ? 298 : 314) * s,
+      letterSpacing: echo ? 10 : 5,
+      color: line2,
+      outline: { width: 7 * s, color: line2 },
+      y: y(echo ? 1895 : 1873),
+      distress: { amount: 80, scale: 2.2, seed: 23 },
+      shadow: echo
+        ? { x: -12 * s, y: 8 * s, blur: 0, color: "#2a4fc4", opacity: 1 }
+        : null,
+    }),
+  ];
+}
+
+const fade = (W, H, from, to, stops) =>
+  createShape("rect", {
+    x: 0,
+    y: from * H,
+    w: W,
+    h: (to - from) * H,
+    fill: "#000000",
+    gradient: { type: "linear", angle: 180, stops },
+  });
+
+const grain = (W, H) =>
+  createShape("rect", {
+    x: 0,
+    y: 0,
+    w: W,
+    h: H,
+    fill: "#808080",
+    grain: { seed: 5, size: Math.max(1, Math.round(W / 1080)) },
+    blend: "overlay",
+    opacity: 0.3,
+    locked: true,
+  });
+
+const glow = (x, y, w, h, color, alpha, blend = "screen") =>
+  createShape("rect", {
+    x,
+    y,
+    w,
+    h,
+    fill: color,
+    blend,
+    gradient: {
+      type: "radial",
+      cx: 0.5,
+      cy: 0.5,
+      stops: [
+        [0, color, alpha],
+        [0.7, color, 0],
+      ],
+    },
+  });
+
+TEMPLATES.push(
+  {
+    name: "Reel cover · night crew",
+    preset: "reel",
+    build(W, H) {
+      return {
+        background: { gradient: ["#0b0e14", "#1b130c"], angle: 180 },
+        elements: [
+          glow(-W * 0.25, H * 0.05, W * 0.9, W * 0.9, "#ff8a1f", 0.55),
+          glow(W * 0.1, H * 0.12, W * 0.12, W * 0.12, "#ffd28a", 0.9),
+          fade(W, H, 0.55, 1, [
+            [0, "#000000", 0],
+            [1, "#000000", 0.85],
+          ]),
+          createShape("rect", {
+            x: 0,
+            y: 0,
+            w: W,
+            h: H,
+            fill: "#000000",
+            gradient: {
+              type: "radial",
+              cx: 0.5,
+              cy: 0.45,
+              stops: [
+                [0.5, "#000000", 0],
+                [1, "#000000", 0.75],
+              ],
+            },
+          }),
+          ...reelText(W, H, {
+            brand: "#cdcdcd",
+            line1: "#e8e5de",
+            line2: "#ee5411",
+          }),
+          grain(W, H),
+        ],
+      };
+    },
+  },
+  {
+    name: "Reel cover · split statue",
+    preset: "reel",
+    build(W, H) {
+      return {
+        background: { color: "#030303" },
+        elements: [
+          glow(-W * 0.35, H * 0.22, W * 0.9, W * 1.1, "#d01a22", 0.55),
+          glow(W * 0.45, H * 0.18, W * 0.9, W * 1.1, "#1d4fd0", 0.55),
+          glow(W * 0.1, H * 0.12, W * 0.8, W * 0.6, "#8a95a8", 0.18),
+          fade(W, H, 0.6, 1, [
+            [0, "#000000", 0],
+            [0.6, "#000000", 0.9],
+            [1, "#000000", 1],
+          ]),
+          ...reelText(W, H, {
+            brand: "#b4c2dc",
+            line1: "#ebebeb",
+            line2: "#c8161d",
+            echo: true,
+          }),
+          grain(W, H),
+        ],
+      };
+    },
+  },
+);
+
+/**
+ * Square release artwork in the Drill Design kit (3000×3000 for streaming
+ * stores). Sizes follow the kit's text styles, scaled from a 1080px page.
+ */
+TEMPLATES.push({
+  name: "Release cover · drill",
+  preset: "album",
+  build(W, H) {
+    const kit = BUILTIN_BRANDS[0];
+    const s = Math.min(W, H) / 1080;
+    const style = (id) =>
+      styleProps(
+        kit.styles.find((x) => x.id === id),
+        s,
+      );
+    const t1 = style("title-1");
+    const t2 = style("title-2");
+    const y1 = H * 0.55;
+    const y2 = y1 + t1.fontSize * 0.925 + 30 * s - t2.fontSize * 0.065;
+    return {
+      background: { gradient: ["#0b0e14", "#07090d"], angle: 180 },
+      elements: [
+        glow(-W * 0.2, -H * 0.15, W * 1.0, H * 1.0, "#f29a3a", 0.5),
+        glow(W * 0.45, H * 0.1, W * 0.8, H * 0.8, "#1c2733", 0.9),
+        fade(W, H, 0.45, 1, [
+          [0, "#07090d", 0],
+          [0.45, "#07090d", 0.72],
+          [1, "#07090d", 0.9],
+        ]),
+        createText({
+          ...style("credit"),
+          text: "HUBS BEATS",
+          x: 0,
+          y: H * 0.085,
+          w: W,
+        }),
+        createText({ ...t1, text: "NEVER KNEW YOU", x: 0, y: y1, w: W }),
+        createText({ ...t2, text: "LIKE THAT", x: 0, y: y2, w: W }),
+        grain(W, H),
+      ],
+    };
+  },
+});
 
 /** Builds a template page's contents with fresh ids. */
 export function buildTemplate(template, design) {

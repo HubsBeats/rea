@@ -731,6 +731,7 @@ body.editor {
   top: 0;
   transform-origin: 0 0;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .el {
@@ -1102,4 +1103,400 @@ body.editor {
 
 .present-notes:empty {
   display: none;
+}
+
+/* ---------- effects, gradient and blend popovers ---------- */
+
+.effects-pop {
+  max-height: min(70vh, 620px);
+  overflow-y: auto;
+}
+
+.effect-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.effect-preset,
+.seg-btn {
+  padding: 8px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.effect-preset:hover,
+.seg-btn:hover {
+  border-color: var(--brand);
+}
+
+.seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.seg-btn.active {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, #fff);
+  font-weight: 600;
+}
+
+.effect-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.effect-toggle input {
+  accent-color: var(--brand);
+  width: 16px;
+  height: 16px;
+}
+
+.color-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.color-field input {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.blend-select {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.overlay-thumb {
+  width: 44px;
+  height: 56px;
+  border-radius: 6px;
+}
+
+.grain-thumb {
+  background: repeating-radial-gradient(
+      circle at 30% 30%,
+      #0000 0 1px,
+      #0004 1px 2px
+    ),
+    #8a8f99;
+}
+
+.el.passthrough {
+  pointer-events: none;
+}
+
+/* ---------- brand kit panel ---------- */
+
+.brand-tab .btn-secondary.wide,
+.brand-tab .btn-primary.wide {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.brand-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.brand-select,
+.brand-font,
+.brand-name {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+}
+
+.brand-name {
+  font-weight: 700;
+  font-size: 18px;
+  border-color: transparent;
+}
+
+.brand-name:hover,
+.brand-name:focus {
+  border-color: var(--line);
+}
+
+.brand-header .muted {
+  margin: 0;
+  font-size: 13px;
+}
+
+.brand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.brand-action {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.brand-action:hover {
+  border-color: var(--brand);
+}
+
+.brand-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.brand-color {
+  display: grid;
+  grid-template-columns: 34px 1fr 24px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.brand-color:hover {
+  background: var(--surface-2);
+}
+
+.brand-color .swatch {
+  width: 34px;
+  border-radius: 8px;
+}
+
+.brand-color-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand-color-name,
+.brand-style-name {
+  min-width: 0;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.brand-color-name:focus,
+.brand-style-name:focus {
+  border-color: var(--line);
+  background: #fff;
+}
+
+.brand-color-text small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.brand-x {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.brand-color:hover .brand-x,
+.brand-style:hover .brand-x,
+.brand-image:hover .brand-x,
+.brand-x:focus-visible {
+  opacity: 1;
+}
+
+.brand-x:hover {
+  background: var(--line-2);
+  color: var(--text, #0e1318);
+}
+
+.brand-add {
+  position: relative;
+  width: 100%;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.brand-add input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.brand-font-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.brand-font-sample {
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  text-align: left;
+  font-size: 20px;
+}
+
+.brand-font-sample:hover {
+  background: var(--line-2);
+}
+
+.brand-styles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.brand-style-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #0d0f13;
+}
+
+.brand-style-btn:hover {
+  outline: 2px solid var(--brand);
+}
+
+.brand-style-preview {
+  font-size: 30px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.brand-style-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+.brand-images {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.brand-image {
+  position: relative;
+}
+
+.brand-image-btn {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.brand-image-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.brand-image .brand-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: #fff;
+}
+
+.brand-guide {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.brand-guide summary {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.brand-guide-text {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 0 12px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.brand-guide-actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px 12px;
+}
+
+.font-group {
+  margin: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.font-role {
+  margin-left: 8px;
+  color: var(--muted);
+  font-family: Inter, sans-serif;
+  font-size: 11px;
 }

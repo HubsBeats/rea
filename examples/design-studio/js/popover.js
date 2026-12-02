@@ -1,6 +1,7 @@
 // Popovers, the color picker, context menus and toasts.
 
 import { GRADIENTS, PALETTE } from "./model.js";
+import { activeBrand } from "./brand.js";
 
 let current = null;
 
@@ -111,6 +112,17 @@ export function colorPicker({
       hex,
     ),
   ];
+  const kit = activeBrand();
+  if (kit?.colors.length) {
+    sections.push(
+      h("h4", {}, `Brand colors · ${kit.name}`),
+      h(
+        "div.swatches",
+        {},
+        kit.colors.map((c) => swatch(c.value, onPick, `${c.name} ${c.value}`)),
+      ),
+    );
+  }
   if (documentColors.length) {
     sections.push(
       h("h4", {}, "Document colors"),

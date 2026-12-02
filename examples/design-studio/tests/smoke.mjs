@@ -74,7 +74,7 @@ if (shots) await mkdir(shots, { recursive: true });
 try {
   await step("home page lists presets and templates", async () => {
     await page.goto(`${base}/index.html`);
-    assert.equal(await page.locator(".category").count(), 8);
+    assert.equal(await page.locator(".category").count(), 10);
     await page.waitForSelector("#template-grid .design-card");
     await shot("01-home");
   });
@@ -312,6 +312,135 @@ try {
     await page.goto(`${base}/index.html`);
     await page.waitForSelector("#recent-grid .design-card img");
     await shot("09-home-recent");
+  });
+
+  await step("reel template opens at 1536×2720 with text effects", async () => {
+    await page.goto(
+      `${base}/editor.html?preset=reel&template=${encodeURIComponent("Reel cover · split statue")}`,
+    );
+    await page.waitForSelector(".page-frame");
+    const d = await state();
+    assert.equal(d.width, 1536);
+    assert.equal(d.height, 2720);
+    const title = d.pages[0].elements.find((e) => e.text === "LIKE THAT");
+    assert.ok(title.distress && title.shadow && title.stretch === 112);
+    const masked = await page.evaluate(
+      (id) =>
+        getComputedStyle(
+          document.querySelector(`.el[data-id="${id}"] .text-content`),
+        ).maskImage,
+      title.id,
+    );
+    assert.match(masked, /^url\(/);
+  });
+
+  await step("effects panel toggles shadow, outline and distress", async () => {
+    const id = (await state()).pages[0].elements.find(
+      (e) => e.text === "NEVER KNEW YOU",
+    ).id;
+    await page.evaluate((i) => window.pixelpad.store.select([i]), id);
+    await page.click('button[aria-label="Effects"]');
+    await page.click(".effect-preset >> text=None");
+    let el = (await state()).pages[0].elements.find((e) => e.id === id);
+    assert.ok(!el.shadow && !el.outline && !el.distress);
+    await page.click('.effect-toggle:has-text("Shadow") input');
+    await page.click('.effect-toggle:has-text("Distress") input');
+    el = (await state()).pages[0].elements.find((e) => e.id === id);
+    assert.ok(el.shadow && el.distress && !el.outline);
+    assert.ok(
+      await page.locator('.effects-pop input[aria-label="Wear"]').count(),
+    );
+    await page.keyboard.press("Escape");
+    await shot("10-effects");
+  });
+
+  await step(
+    "overlay gradients and blend modes render and export",
+    async () => {
+      await page.evaluate(() => window.pixelpad.store.select([]));
+      await page.click('button:has-text("Elements")');
+      await page.click('.tile[title="Vignette"]');
+      const d = await state();
+      const v = d.pages[0].elements.at(-1);
+      assert.equal(v.gradient.type, "radial");
+      assert.equal(v.w, 1536);
+      assert.equal(
+        await page.locator(`.el[data-id="${v.id}"] radialGradient`).count(),
+        1,
+      );
+      await page.click('button[aria-label="Transparency"]');
+      await page.selectOption(".blend-select", "multiply");
+      assert.equal((await state()).pages[0].elements.at(-1).blend, "multiply");
+      const size = await page.evaluate(async () => {
+        const { renderPage } = await import("./js/exporter.js");
+        const { store } = window.pixelpad;
+        const c = await renderPage(store.design, store.design.pages[0], 1);
+        return [c.width, c.height];
+      });
+      assert.deepEqual(size, [1536, 2720]);
+    },
+  );
+
+  await step(
+    "brand kit: styles, colors, saved styles, export and import",
+    async () => {
+      await page.goto(`${base}/editor.html?preset=album`);
+      await page.waitForSelector(".page-frame");
+      await page.click('button[data-tab="brand"]');
+      assert.equal(await page.inputValue(".brand-name"), "Drill Design");
+      // A text style adds styled text.
+      await page.click(".brand-style-btn >> nth=1");
+      let d = await state();
+      let el = d.pages[0].elements.at(-1);
+      assert.equal(el.fontFamily, "Anton");
+      assert.equal(el.color, "#ee5411");
+      assert.ok(el.distress && el.stretch === 112);
+      assert.ok(Math.abs(el.fontSize - 221 * (3000 / 1080)) < 1);
+      // A brand color restyles the selected text.
+      await page.click(".brand-color .swatch >> nth=1");
+      el = (await state()).pages[0].elements.at(-1);
+      assert.equal(el.color, "#e8e5de");
+      assert.equal(el.outline.color, "#e8e5de");
+      // Save the selection as a new style; the kit becomes an edited copy.
+      await page.click('button:has-text("Save selected text as a style")');
+      assert.equal(await page.locator(".brand-style").count(), 6);
+      assert.ok(await page.locator('.brand-action:has-text("Reset")').count());
+      // Brand colors show in the color picker.
+      await page.click('button[aria-label="Text color"]');
+      assert.ok(
+        await page.locator('.color-picker h4:has-text("Brand colors")').count(),
+      );
+      await page.click('button[aria-label="Text color"]');
+      // Export then import the kit as a new one.
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.click('.brand-action:has-text("Export")'),
+      ]);
+      const file = await download.path();
+      const chooser = page.waitForEvent("filechooser");
+      await page.click('.brand-action:has-text("Import")');
+      await (await chooser).setFiles(file);
+      await page.waitForFunction(
+        () => document.querySelectorAll(".brand-select option").length === 2,
+      );
+      await page.click('.brand-action:has-text("Delete")');
+      await page.click('.brand-action:has-text("Reset")');
+      assert.equal(await page.locator(".brand-style").count(), 5);
+      await shot("11-brand");
+    },
+  );
+
+  await step("film grain and title band overlays", async () => {
+    await page.click('button[data-tab="elements"]');
+    await page.click('.tile[title="Title band"]');
+    await page.click('.tile[title="Film grain"]');
+    const els = (await state()).pages[0].elements;
+    assert.equal(els.at(-2).gradient.stops.length, 3);
+    assert.ok(els.at(-1).grain && els.at(-1).locked);
+    assert.equal(
+      await page.locator(`.el[data-id="${els.at(-1).id}"] pattern`).count(),
+      1,
+    );
   });
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join("\n")}`);
