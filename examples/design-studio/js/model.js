@@ -56,6 +56,14 @@ export const DESIGN_PRESETS = [
     group: "Video",
   },
   {
+    id: "reel",
+    label: "Reel cover",
+    width: 1536,
+    height: 2720,
+    color: "#111111",
+    group: "Video",
+  },
+  {
     id: "logo",
     label: "Logo",
     width: 500,
@@ -82,6 +90,7 @@ export const FONTS = [
   "Lora",
   "Oswald",
   "Bebas Neue",
+  "Anton",
   "Pacifico",
   "Caveat",
   "Space Grotesk",

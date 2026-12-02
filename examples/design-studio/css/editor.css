@@ -731,6 +731,7 @@ body.editor {
   top: 0;
   transform-origin: 0 0;
   overflow: hidden;
+  isolation: isolate;
 }
 
 .el {
@@ -1102,4 +1103,96 @@ body.editor {
 
 .present-notes:empty {
   display: none;
+}
+
+/* ---------- effects, gradient and blend popovers ---------- */
+
+.effects-pop {
+  max-height: min(70vh, 620px);
+  overflow-y: auto;
+}
+
+.effect-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.effect-preset,
+.seg-btn {
+  padding: 8px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.effect-preset:hover,
+.seg-btn:hover {
+  border-color: var(--brand);
+}
+
+.seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.seg-btn.active {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, #fff);
+  font-weight: 600;
+}
+
+.effect-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.effect-toggle input {
+  accent-color: var(--brand);
+  width: 16px;
+  height: 16px;
+}
+
+.color-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.color-field input {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.blend-select {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.overlay-thumb {
+  width: 44px;
+  height: 56px;
+  border-radius: 6px;
 }

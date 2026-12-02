@@ -64,6 +64,28 @@ thumbnails are saved in the browser's `localStorage`.
 - Undo/redo history, autosave, PNG/JPG export per page or for all pages at
   0.5×/1×/2×, and a full-screen Present mode with speaker notes.
 
+**Poster and cover effects** (added while rebuilding a 1536×2720 reel cover)
+
+- "Reel cover" size (1536 × 2720) and two reel cover templates
+  ("night crew", "split statue") with distressed condensed titles.
+- Text Effects panel: drop shadow and hard offset echo (offset, blur,
+  opacity, color), outline, and a seeded distress/grunge texture (wear,
+  texture size, shuffle) that cuts through the glyphs and their shadow.
+  Presets: None, Drop shadow, Offset echo, Outline, Grunge.
+- Text width (horizontal stretch 50–200%) and font weight (Light to Black),
+  plus the Anton display font. Letter spacing goes up to 0.8em for spaced
+  brand lines.
+- Gradient fills for shapes: linear (angle) or radial (centre), with a
+  color, opacity and position per stop. Elements > Overlays adds ready-made
+  bottom fade, top fade, vignette and color glow layers.
+- Blend modes for every element (multiply, screen, overlay, soft light,
+  darken, lighten, color dodge) in the Transparency popover.
+- Large photo uploads are scaled down (long edge capped at the design's long
+  edge, at least 2048px) so they do not fill browser storage and stop
+  autosave.
+- Every effect is drawn by the same helpers on the canvas and in the PNG
+  export (`js/effects.js`), so downloads match what you see.
+
 **Keyboard shortcuts**
 
 | Keys                       | Action                            |
@@ -93,15 +115,17 @@ thumbnails are saved in the browser's `localStorage`.
 | `js/panels.js`, `js/layers.js` | Side rail and object panel tabs                                 |
 | `js/library.js`                | Original illustrations, text presets and templates              |
 | `js/exporter.js`               | Canvas rasteriser for PNG/JPG, thumbnails and Present           |
+| `js/effects.js`                | Text shadow/outline/distress, gradient fills, blend modes       |
 | `js/presenter.js`              | Page grid view and Present mode                                 |
 | `js/editor.js`, `js/home.js`   | Page bootstraps                                                 |
 
 ## Tests
 
 `tests/smoke.mjs` serves the app, drives it with Playwright's Chromium and
-checks 20 end-to-end flows (adding, moving with guides, resizing, rotating,
+checks 23 end-to-end flows (adding, moving with guides, resizing, rotating,
 text editing, toolbar changes, layers, drawing, templates, pages, resize,
-PNG download, Present and autosave):
+PNG download, Present, autosave, reel template, text effects, overlays
+and blend modes):
 
 ```bash
 node examples/design-studio/tests/smoke.mjs --shots /tmp/pixelpad-shots

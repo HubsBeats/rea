@@ -145,15 +145,21 @@ function renderRecent() {
 
 async function renderTemplates() {
   const grid = $("#template-grid");
-  const preset = DESIGN_PRESETS[0];
-  const sample = createDesign({ width: preset.width, height: preset.height });
   const matches = TEMPLATES.filter((t) => t.name.toLowerCase().includes(query));
   grid.replaceChildren(
     ...matches.map((t) => {
+      const preset =
+        DESIGN_PRESETS.find((p) => p.id === t.preset) ?? DESIGN_PRESETS[0];
+      const sample = createDesign({
+        width: preset.width,
+        height: preset.height,
+      });
       const thumb = h("div.card-thumb");
-      renderPage(sample, buildTemplate(t, sample), 280 / sample.width).then(
-        (c) => thumb.append(c),
-      );
+      renderPage(
+        sample,
+        buildTemplate(t, sample),
+        280 / Math.max(sample.width, sample.height),
+      ).then((c) => thumb.append(c));
       return h(
         "a.design-card",
         {
@@ -164,7 +170,7 @@ async function renderTemplates() {
           "div.card-meta",
           {},
           h("strong", {}, t.name),
-          h("small", {}, "Instagram post"),
+          h("small", {}, preset.label),
         ),
       );
     }),

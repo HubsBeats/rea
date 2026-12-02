@@ -194,7 +194,7 @@ export class Actions {
     const value = !texts.every((e) => e[prop]);
     this.store.patch(
       texts.map((e) => e.id),
-      { [prop]: value },
+      prop === "bold" ? { bold: value, fontWeight: null } : { [prop]: value },
     );
   }
 

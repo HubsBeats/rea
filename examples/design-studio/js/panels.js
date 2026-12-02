@@ -17,6 +17,7 @@ import {
   createText,
 } from "./model.js";
 import { SHAPE_KINDS, shapePath } from "./shapes.js";
+import { gradientCss } from "./effects.js";
 import { icon } from "./icons.js";
 import { h, toast } from "./popover.js";
 import { layersTab, projectsTab } from "./layers.js";
@@ -136,11 +137,15 @@ export class Panels {
   }
 
   /** A clickable, draggable tile that inserts elements. */
-  tile(content, factory, { title, className = "tile" } = {}) {
+  tile(
+    content,
+    factory,
+    { title, className = "tile", keepPosition = false } = {},
+  ) {
     const node = h(`button.${className}`, {
       title,
       draggable: "true",
-      onclick: () => this.actions.add(factory()),
+      onclick: () => this.actions.add(factory(), { keepPosition }),
     });
     if (typeof content === "string") node.innerHTML = content;
     else node.append(content);
@@ -298,9 +303,78 @@ export class Panels {
         }),
       { title: "Placeholder frame" },
     );
+    const { width: W, height: H } = this.store.design;
+    const overlays = [
+      [
+        "Bottom fade",
+        { x: 0, y: H * 0.45, w: W, h: H * 0.55 },
+        {
+          type: "linear",
+          angle: 180,
+          stops: [
+            [0, "#000000", 0],
+            [1, "#000000", 0.9],
+          ],
+        },
+      ],
+      [
+        "Top fade",
+        { x: 0, y: 0, w: W, h: H * 0.35 },
+        {
+          type: "linear",
+          angle: 180,
+          stops: [
+            [0, "#000000", 0.85],
+            [1, "#000000", 0],
+          ],
+        },
+      ],
+      [
+        "Vignette",
+        { x: 0, y: 0, w: W, h: H },
+        {
+          type: "radial",
+          cx: 0.5,
+          cy: 0.5,
+          stops: [
+            [0.45, "#000000", 0],
+            [1, "#000000", 0.85],
+          ],
+        },
+      ],
+      [
+        "Color glow",
+        { x: W * 0.1, y: H * 0.25, w: W * 0.8, h: W * 0.8 },
+        {
+          type: "radial",
+          cx: 0.5,
+          cy: 0.5,
+          stops: [
+            [0, "#ff3131", 0.6],
+            [0.7, "#ff3131", 0],
+          ],
+        },
+        "screen",
+      ],
+    ].map(([name, geo, gradient, blend]) =>
+      this.tile(
+        h("div.overlay-thumb", {
+          style: { background: `${gradientCss(gradient, false)}, #8a8f99` },
+        }),
+        () =>
+          createShape("rect", {
+            ...geo,
+            fill: gradient.stops[0][1],
+            gradient: structuredClone(gradient),
+            blend: blend ?? "normal",
+          }),
+        { title: name, keepPosition: true },
+      ),
+    );
     return h(
       "div",
       {},
+      this.section("Overlays", h("div.tile-grid", {}, overlays)),
       this.section("Shapes", h("div.tile-grid", {}, shapes)),
       this.section("Lines", h("div.tile-grid", {}, lines)),
       this.section("Graphics", h("div.tile-grid.big", {}, graphics)),
@@ -432,6 +506,29 @@ export class Panels {
     );
   }
 
+  /**
+   * Shrinks big photos before they are stored. A phone photo can be several
+   * MB as a data URL, which fills browser storage and stops autosave; the
+   * long edge is capped at the design's long edge (at least 2048px).
+   */
+  shrink(img, file) {
+    const { width, height } = this.store.design;
+    const cap = Math.min(4096, Math.max(2048, width, height));
+    const long = Math.max(img.width, img.height);
+    const photo = /jpe?g|webp|heic/i.test(file.type);
+    if (long <= cap && !(photo && file.size > 1.5e6)) return null;
+    const k = Math.min(1, cap / long);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * k);
+    canvas.height = Math.round(img.height * k);
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return photo
+      ? canvas.toDataURL("image/jpeg", 0.9)
+      : canvas.toDataURL("image/png");
+  }
+
   /** Reads image files to data URLs, saves them, and adds them to the page. */
   readFiles(files, at) {
     for (const file of [...files].filter((f) => f.type.startsWith("image/"))) {
@@ -439,6 +536,7 @@ export class Panels {
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
+          const src = this.shrink(img, file) ?? reader.result;
           const fit = Math.min(
             1,
             (Math.min(this.store.design.width, this.store.design.height) *
@@ -448,21 +546,22 @@ export class Panels {
           const w = Math.round(img.width * fit);
           const hgt = Math.round(img.height * fit);
           const uploads = readUploads();
-          uploads.unshift({ name: file.name, src: reader.result, w, h: hgt });
-          try {
-            localStorage.setItem(
-              UPLOADS_KEY,
-              JSON.stringify(uploads.slice(0, 30)),
-            );
-          } catch {
+          uploads.unshift({ name: file.name, src, w, h: hgt });
+          // Keep as many recent uploads as fit in storage.
+          let kept = uploads.slice(0, 30);
+          while (kept.length) {
+            try {
+              localStorage.setItem(UPLOADS_KEY, JSON.stringify(kept));
+              break;
+            } catch {
+              kept = kept.slice(0, -1);
+            }
+          }
+          if (!kept.length)
             toast(
               "Browser storage is full; the upload is only in this design.",
             );
-          }
-          this.actions.add(
-            createImage(reader.result, { w, h: hgt }),
-            at ? { at } : {},
-          );
+          this.actions.add(createImage(src, { w, h: hgt }), at ? { at } : {});
           if (this.tab === "uploads") this.renderPanel();
         };
         img.src = reader.result;

@@ -1,6 +1,13 @@
 // Rasterises pages to a 2D canvas for PNG/JPG download and thumbnails.
 
 import { dashArray, lineHeadPath, linePath, shapePath } from "./shapes.js";
+import {
+  distressTexture,
+  distressTile,
+  fillGradient,
+  rgba,
+  textBleed,
+} from "./effects.js";
 
 const imageCache = new Map();
 
@@ -62,7 +69,7 @@ export function wrapText(ctx, text, maxWidth) {
 }
 
 const fontString = (el) =>
-  `${el.italic ? "italic " : ""}${el.bold ? 700 : 400} ${el.fontSize}px "${el.fontFamily}", sans-serif`;
+  `${el.italic ? "italic " : ""}${el.fontWeight ?? (el.bold ? 700 : 400)} ${el.fontSize}px "${el.fontFamily}", sans-serif`;
 
 /** Makes sure web fonts used by a page are loaded before drawing text. */
 async function loadFonts(page) {
@@ -75,7 +82,16 @@ async function loadFonts(page) {
   );
 }
 
-function drawText(ctx, el) {
+function paintLines(ctx, el) {
+  // Horizontal stretch: lay out in a narrower (or wider) box, then scale.
+  const k = (el.stretch ?? 100) / 100;
+  if (k !== 1) {
+    ctx.save();
+    ctx.scale(k, 1);
+    paintLines(ctx, { ...el, stretch: 100, w: el.w / k });
+    ctx.restore();
+    return;
+  }
   ctx.font = fontString(el);
   ctx.fillStyle = el.color;
   ctx.textBaseline = "middle";
@@ -90,6 +106,11 @@ function drawText(ctx, el) {
     if (el.align === "center") x = (el.w - width) / 2;
     else if (el.align === "right") x = el.w - width;
     const y = i * lineH + lineH / 2;
+    if (el.outline?.width) {
+      ctx.strokeStyle = el.outline.color;
+      ctx.lineWidth = el.outline.width;
+      ctx.strokeText(line, x, y);
+    }
     ctx.fillText(line, x, y);
     if (el.underline)
       ctx.fillRect(
@@ -99,6 +120,58 @@ function drawText(ctx, el) {
         Math.max(1, el.fontSize / 14),
       );
   });
+}
+
+const layer = (w, h) => {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  return c;
+};
+
+/**
+ * Text with effects is drawn upright on its own layer at output resolution,
+ * so the shadow offset turns and scales with the element like CSS does, and
+ * the distress texture can cut through glyphs and shadow together.
+ */
+function drawText(ctx, el) {
+  if (!el.shadow && !el.outline?.width && !el.distress) {
+    paintLines(ctx, el);
+    return;
+  }
+  const t = ctx.getTransform();
+  const s = Math.hypot(t.a, t.b) || 1;
+  const pad = textBleed(el);
+  const W = (el.w + pad * 2) * s;
+  const H = (el.h + pad * 2) * s;
+  const glyphs = layer(W, H);
+  const g = glyphs.getContext("2d");
+  g.scale(s, s);
+  g.translate(pad, pad);
+  paintLines(g, el);
+  const out = layer(W, H);
+  const o = out.getContext("2d");
+  if (el.shadow) {
+    o.shadowColor = rgba(el.shadow.color, el.shadow.opacity ?? 1);
+    o.shadowOffsetX = el.shadow.x * s * ((el.stretch ?? 100) / 100);
+    o.shadowOffsetY = el.shadow.y * s;
+    o.shadowBlur = el.shadow.blur * s;
+  }
+  o.drawImage(glyphs, 0, 0);
+  if (el.distress) {
+    const { canvas } = distressTexture(el.distress.seed, el.distress.amount);
+    const pattern = o.createPattern(canvas, "repeat");
+    const k = (distressTile(el) * s) / canvas.width;
+    const stretch = (el.stretch ?? 100) / 100;
+    pattern.setTransform(
+      new DOMMatrix().translate(pad * s, pad * s).scale(k * stretch, k),
+    );
+    o.shadowColor = "transparent";
+    o.globalCompositeOperation = "destination-in";
+    o.fillStyle = pattern;
+    o.fillRect(0, 0, out.width, out.height);
+  }
+  ctx.drawImage(out, -pad, -pad, out.width / s, out.height / s);
 }
 
 async function drawImage(ctx, el) {
@@ -125,8 +198,11 @@ async function drawImage(ctx, el) {
 function drawVector(ctx, el) {
   if (el.type === "shape") {
     const path = new Path2D(shapePath(el));
-    ctx.fillStyle = el.fill;
-    ctx.fill(path);
+    if (el.gradient) fillGradient(ctx, path, el.gradient, el.w, el.h);
+    else {
+      ctx.fillStyle = el.fill;
+      ctx.fill(path);
+    }
     if (el.strokeWidth) {
       ctx.strokeStyle = el.stroke;
       ctx.lineWidth = el.strokeWidth;
@@ -162,6 +238,8 @@ function drawVector(ctx, el) {
 async function drawElement(ctx, el) {
   ctx.save();
   ctx.globalAlpha = el.opacity;
+  if (el.blend && el.blend !== "normal")
+    ctx.globalCompositeOperation = el.blend;
   ctx.translate(el.x + el.w / 2, el.y + el.h / 2);
   ctx.rotate((el.rotation * Math.PI) / 180);
   if (el.type !== "text") ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);

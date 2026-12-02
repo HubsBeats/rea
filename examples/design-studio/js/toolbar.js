@@ -3,6 +3,48 @@
 import { FONTS, documentColors } from "./model.js";
 import { icon } from "./icons.js";
 import { closePopover, colorPicker, h, openPopover } from "./popover.js";
+import { BLEND_MODES, defaultGradient, gradientCss } from "./effects.js";
+
+/** Text effect presets: each returns the effect fields for a text element. */
+const TEXT_EFFECTS = [
+  ["None", () => ({ shadow: null, outline: null, distress: null })],
+  [
+    "Drop shadow",
+    (e) => ({
+      shadow: {
+        x: 0,
+        y: e.fontSize * 0.06,
+        blur: e.fontSize * 0.12,
+        color: "#000000",
+        opacity: 0.6,
+      },
+    }),
+  ],
+  [
+    "Offset echo",
+    (e) => ({
+      shadow: {
+        x: -e.fontSize * 0.06,
+        y: e.fontSize * 0.04,
+        blur: 0,
+        color: "#2f55d4",
+        opacity: 1,
+      },
+    }),
+  ],
+  [
+    "Outline",
+    (e) => ({
+      outline: { width: Math.max(2, e.fontSize * 0.04), color: "#000000" },
+    }),
+  ],
+  [
+    "Grunge",
+    (e) => ({
+      distress: { amount: 50, scale: 4, seed: e.distress?.seed ?? 7 },
+    }),
+  ],
+];
 
 function btn(label, iconName, onClick, { active = false, text, title } = {}) {
   return h(
@@ -208,9 +250,201 @@ export class Toolbar {
           this.slider("Line spacing", el.lineHeight, [0.5, 2.5, 0.05], (v) => ({
             lineHeight: v,
           })),
+          this.slider(
+            "Width (stretch %)",
+            el.stretch ?? 100,
+            [50, 200, 1],
+            (v) => ({
+              stretch: v,
+            }),
+          ),
+          h("h4", {}, "Weight"),
+          (() => {
+            const current = el.fontWeight ?? (el.bold ? 700 : 400);
+            const select = h(
+              "select.blend-select",
+              { "aria-label": "Font weight" },
+              [
+                [300, "Light"],
+                [400, "Regular"],
+                [500, "Medium"],
+                [700, "Bold"],
+                [800, "Extra bold"],
+                [900, "Black"],
+              ].map(([v, label]) =>
+                h(
+                  "option",
+                  { value: v, selected: v === current || null },
+                  label,
+                ),
+              ),
+            );
+            select.addEventListener("change", () => {
+              const w = Number(select.value);
+              this.set({ fontWeight: w, bold: w >= 700 });
+            });
+            return select;
+          })(),
         ),
       ),
+      this.popoverButton(
+        "Effects",
+        "sparkle",
+        () => this.livePanel((r) => this.effectsPanel(r)),
+        "Effects",
+      ),
     ];
+  }
+
+  /** Popover content that rebuilds itself after each change it makes. */
+  livePanel(build) {
+    const wrap = h("div.panel-pop.effects-pop");
+    const refresh = () => {
+      if (!this.store.selected.length) return closePopover();
+      wrap.replaceChildren(...[build(refresh)].flat());
+    };
+    this.refreshLive = refresh;
+    refresh();
+    return wrap;
+  }
+
+  /** Small labelled color input that patches one nested field. */
+  colorField(label, value, apply) {
+    const input = h("input", { type: "color", value, "aria-label": label });
+    let started = false;
+    input.addEventListener("input", () => {
+      if (!started) this.store.checkpoint();
+      started = true;
+      this.store.patch(this.ids(), apply(input.value), { transient: true });
+    });
+    input.addEventListener("change", () => (started = false));
+    return h("label.color-field", {}, h("span", {}, label), input);
+  }
+
+  /** Toggle row: a checkbox that switches an effect on or off. */
+  effectToggle(label, on, enable, refresh) {
+    const box = h("input", {
+      type: "checkbox",
+      checked: on || null,
+      "aria-label": label,
+    });
+    box.addEventListener("change", () => {
+      this.store.patch(
+        this.ids(),
+        box.checked ? enable : () => ({ [label.toLowerCase()]: null }),
+      );
+      refresh();
+    });
+    return h("label.effect-toggle", {}, box, h("strong", {}, label));
+  }
+
+  effectsPanel(refresh) {
+    const el = this.store.selected[0];
+    const nested = (key, field) => (v) => (e) => ({
+      [key]: { ...e[key], [field]: v },
+    });
+    const max = Math.round(el.fontSize * 0.5) || 50;
+    const presets = h(
+      "div.effect-presets",
+      {},
+      TEXT_EFFECTS.map(([name, make]) =>
+        h(
+          "button.effect-preset",
+          {
+            onclick: () => {
+              this.store.patch(this.ids(), make);
+              refresh();
+            },
+          },
+          name,
+        ),
+      ),
+    );
+    const out = [h("h4", {}, "Presets"), presets];
+    out.push(
+      this.effectToggle("Shadow", !!el.shadow, TEXT_EFFECTS[1][1], refresh),
+    );
+    if (el.shadow)
+      out.push(
+        this.slider(
+          "Offset X",
+          Math.round(el.shadow.x),
+          [-max, max, 1],
+          nested("shadow", "x"),
+        ),
+        this.slider(
+          "Offset Y",
+          Math.round(el.shadow.y),
+          [-max, max, 1],
+          nested("shadow", "y"),
+        ),
+        this.slider(
+          "Blur",
+          Math.round(el.shadow.blur),
+          [0, max, 1],
+          nested("shadow", "blur"),
+        ),
+        this.slider(
+          "Opacity",
+          Math.round((el.shadow.opacity ?? 1) * 100),
+          [0, 100, 1],
+          (v) => nested("shadow", "opacity")(v / 100),
+        ),
+        this.colorField(
+          "Shadow color",
+          el.shadow.color,
+          nested("shadow", "color"),
+        ),
+      );
+    out.push(
+      this.effectToggle("Outline", !!el.outline, TEXT_EFFECTS[3][1], refresh),
+    );
+    if (el.outline)
+      out.push(
+        this.slider(
+          "Thickness",
+          Math.round(el.outline.width),
+          [1, Math.max(20, Math.round(el.fontSize * 0.2)), 1],
+          nested("outline", "width"),
+        ),
+        this.colorField(
+          "Outline color",
+          el.outline.color,
+          nested("outline", "color"),
+        ),
+      );
+    out.push(
+      this.effectToggle("Distress", !!el.distress, TEXT_EFFECTS[4][1], refresh),
+    );
+    if (el.distress)
+      out.push(
+        this.slider(
+          "Wear",
+          el.distress.amount,
+          [0, 100, 1],
+          nested("distress", "amount"),
+        ),
+        this.slider(
+          "Texture size",
+          el.distress.scale,
+          [1, 12, 0.5],
+          nested("distress", "scale"),
+        ),
+        h(
+          "button.btn-secondary",
+          {
+            onclick: () =>
+              this.store.patch(this.ids(), (e) => ({
+                distress: {
+                  ...e.distress,
+                  seed: 1 + Math.floor(Math.random() * 9999),
+                },
+              })),
+          },
+          "Shuffle texture",
+        ),
+      );
+    return out;
   }
 
   fontList(currentFont) {
@@ -279,8 +513,21 @@ export class Toolbar {
 
   shapeControls(el) {
     const radius = el.shape === "rect" || el.shape === "rounded";
+    const fillBtn = this.colorButton("Fill color", el.fill, (c) =>
+      this.set({ fill: c, gradient: null }),
+    );
+    if (el.gradient)
+      fillBtn.querySelector(".color-chip").style.background = gradientCss(
+        el.gradient,
+      );
     return [
-      this.colorButton("Fill color", el.fill, (c) => this.set({ fill: c })),
+      fillBtn,
+      this.popoverButton(
+        "Gradient",
+        "transparency",
+        () => this.livePanel((r) => this.gradientPanel(r)),
+        "Gradient",
+      ),
       this.popoverButton("Border", "border", () =>
         h(
           "div.panel-pop",
@@ -306,6 +553,86 @@ export class Toolbar {
       ),
       this.flipButton(),
     ];
+  }
+
+  gradientPanel(refresh) {
+    const el = this.store.selected[0];
+    const g = el.gradient;
+    const setType = (type) => {
+      this.store.patch(this.ids(), (e) =>
+        type === "none"
+          ? { gradient: null }
+          : {
+              gradient: e.gradient
+                ? { ...e.gradient, type }
+                : defaultGradient(type, e.fill),
+            },
+      );
+      refresh();
+    };
+    const types = h(
+      "div.seg",
+      {},
+      [
+        ["none", "Solid"],
+        ["linear", "Linear"],
+        ["radial", "Radial"],
+      ].map(([t, label]) =>
+        h(
+          "button.seg-btn",
+          {
+            class: `seg-btn${(g?.type ?? "none") === t ? " active" : ""}`,
+            onclick: () => setType(t),
+          },
+          label,
+        ),
+      ),
+    );
+    const out = [h("h4", {}, "Fill type"), types];
+    if (!g) return out;
+    const stopSet = (i, idx) => (v) => (e) => {
+      const stops = e.gradient.stops.map((s) => [...s]);
+      stops[i][idx] = v;
+      return { gradient: { ...e.gradient, stops } };
+    };
+    const field = (key) => (v) => (e) => ({
+      gradient: { ...e.gradient, [key]: v },
+    });
+    if (g.type === "linear")
+      out.push(
+        this.slider("Angle", g.angle ?? 180, [0, 360, 5], field("angle")),
+      );
+    else
+      out.push(
+        this.slider(
+          "Centre X",
+          Math.round((g.cx ?? 0.5) * 100),
+          [0, 100, 1],
+          (v) => field("cx")(v / 100),
+        ),
+        this.slider(
+          "Centre Y",
+          Math.round((g.cy ?? 0.5) * 100),
+          [0, 100, 1],
+          (v) => field("cy")(v / 100),
+        ),
+      );
+    g.stops.forEach(([offset, color, alpha], i) => {
+      out.push(
+        h("h4", {}, i === 0 ? "Start" : "End"),
+        this.colorField("Color", color, stopSet(i, 1)),
+        this.slider(
+          "Opacity",
+          Math.round((alpha ?? 1) * 100),
+          [0, 100, 1],
+          (v) => stopSet(i, 2)(v / 100),
+        ),
+        this.slider("Position", Math.round(offset * 100), [0, 100, 1], (v) =>
+          stopSet(i, 0)(v / 100),
+        ),
+      );
+    });
+    return out;
   }
 
   strokeControls(el, type) {
@@ -410,6 +737,24 @@ export class Toolbar {
             [0, 100, 1],
             (v) => ({ opacity: v / 100 }),
           ),
+          h("h4", {}, "Blend mode"),
+          (() => {
+            const select = h(
+              "select.blend-select",
+              { "aria-label": "Blend mode" },
+              BLEND_MODES.map(([value, label]) =>
+                h(
+                  "option",
+                  { value, selected: (el.blend ?? "normal") === value || null },
+                  label,
+                ),
+              ),
+            );
+            select.addEventListener("change", () =>
+              this.set({ blend: select.value }),
+            );
+            return select;
+          })(),
         ),
       ),
       btn(

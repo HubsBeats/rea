@@ -74,7 +74,7 @@ if (shots) await mkdir(shots, { recursive: true });
 try {
   await step("home page lists presets and templates", async () => {
     await page.goto(`${base}/index.html`);
-    assert.equal(await page.locator(".category").count(), 8);
+    assert.equal(await page.locator(".category").count(), 9);
     await page.waitForSelector("#template-grid .design-card");
     await shot("01-home");
   });
@@ -313,6 +313,73 @@ try {
     await page.waitForSelector("#recent-grid .design-card img");
     await shot("09-home-recent");
   });
+
+  await step("reel template opens at 1536×2720 with text effects", async () => {
+    await page.goto(
+      `${base}/editor.html?preset=reel&template=${encodeURIComponent("Reel cover · split statue")}`,
+    );
+    await page.waitForSelector(".page-frame");
+    const d = await state();
+    assert.equal(d.width, 1536);
+    assert.equal(d.height, 2720);
+    const title = d.pages[0].elements.find((e) => e.text === "LIKE THAT");
+    assert.ok(title.distress && title.shadow && title.stretch === 112);
+    const masked = await page.evaluate(
+      (id) =>
+        getComputedStyle(
+          document.querySelector(`.el[data-id="${id}"] .text-content`),
+        ).maskImage,
+      title.id,
+    );
+    assert.match(masked, /^url\(/);
+  });
+
+  await step("effects panel toggles shadow, outline and distress", async () => {
+    const id = (await state()).pages[0].elements.find(
+      (e) => e.text === "NEVER KNEW YOU",
+    ).id;
+    await page.evaluate((i) => window.pixelpad.store.select([i]), id);
+    await page.click('button[aria-label="Effects"]');
+    await page.click(".effect-preset >> text=None");
+    let el = (await state()).pages[0].elements.find((e) => e.id === id);
+    assert.ok(!el.shadow && !el.outline && !el.distress);
+    await page.click('.effect-toggle:has-text("Shadow") input');
+    await page.click('.effect-toggle:has-text("Distress") input');
+    el = (await state()).pages[0].elements.find((e) => e.id === id);
+    assert.ok(el.shadow && el.distress && !el.outline);
+    assert.ok(
+      await page.locator('.effects-pop input[aria-label="Wear"]').count(),
+    );
+    await page.keyboard.press("Escape");
+    await shot("10-effects");
+  });
+
+  await step(
+    "overlay gradients and blend modes render and export",
+    async () => {
+      await page.evaluate(() => window.pixelpad.store.select([]));
+      await page.click('button:has-text("Elements")');
+      await page.click('.tile[title="Vignette"]');
+      const d = await state();
+      const v = d.pages[0].elements.at(-1);
+      assert.equal(v.gradient.type, "radial");
+      assert.equal(v.w, 1536);
+      assert.equal(
+        await page.locator(`.el[data-id="${v.id}"] radialGradient`).count(),
+        1,
+      );
+      await page.click('button[aria-label="Transparency"]');
+      await page.selectOption(".blend-select", "multiply");
+      assert.equal((await state()).pages[0].elements.at(-1).blend, "multiply");
+      const size = await page.evaluate(async () => {
+        const { renderPage } = await import("./js/exporter.js");
+        const { store } = window.pixelpad;
+        const c = await renderPage(store.design, store.design.pages[0], 1);
+        return [c.width, c.height];
+      });
+      assert.deepEqual(size, [1536, 2720]);
+    },
+  );
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join("\n")}`);
   console.log(`\n${steps.length} checks passed`);

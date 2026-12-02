@@ -3,6 +3,7 @@
 import { backgroundCss } from "./model.js";
 import { dashArray, lineHeadPath, linePath, shapePath } from "./shapes.js";
 import { icon } from "./icons.js";
+import { styleTextEffects, svgGradient } from "./effects.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -33,7 +34,7 @@ function textStyle(node, el) {
     fontFamily: `"${el.fontFamily}", sans-serif`,
     fontSize: `${el.fontSize}px`,
     color: el.color,
-    fontWeight: el.bold ? "700" : "400",
+    fontWeight: String(el.fontWeight ?? (el.bold ? 700 : 400)),
     fontStyle: el.italic ? "italic" : "normal",
     textDecoration: el.underline ? "underline" : "none",
     textTransform: el.uppercase ? "uppercase" : "none",
@@ -41,6 +42,11 @@ function textStyle(node, el) {
     letterSpacing: `${el.letterSpacing / 1000}em`,
     lineHeight: String(el.lineHeight),
   });
+  const k = (el.stretch ?? 100) / 100;
+  node.style.width = k === 1 ? "" : `${100 / k}%`;
+  node.style.transform = k === 1 ? "" : `scaleX(${k})`;
+  node.style.transformOrigin = "0 0";
+  styleTextEffects(node, el);
 }
 
 function buildContent(el) {
@@ -65,9 +71,17 @@ function buildContent(el) {
   const box = el.type === "path" ? svg(el.ow, el.oh) : svg(el.w, el.h);
   box.style.transform = flip;
   if (el.type === "shape") {
+    let fill = el.fill;
+    if (el.gradient) {
+      const defs = document.createElementNS(SVG_NS, "defs");
+      const id = `grad-${el.id}`;
+      defs.append(svgGradient(id, el.gradient, el.w, el.h));
+      box.append(defs);
+      fill = `url(#${id})`;
+    }
     box.append(
       pathNode(shapePath(el), {
-        fill: el.fill,
+        fill,
         stroke: el.strokeWidth ? el.stroke : "none",
         "stroke-width": el.strokeWidth,
       }),
@@ -198,6 +212,7 @@ export class CanvasView {
         height: el.type === "text" ? "auto" : `${el.h}px`,
         transform: `rotate(${el.rotation}deg)`,
         opacity: String(el.opacity),
+        mixBlendMode: el.blend && el.blend !== "normal" ? el.blend : "",
         zIndex: String(index + 1),
       });
       if (pageNode.children[index] !== node)

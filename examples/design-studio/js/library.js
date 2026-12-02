@@ -501,6 +501,156 @@ export const TEMPLATES = [
   },
 ];
 
+/**
+ * "Never knew you like that" reel covers, laid out on a 1536×2720 grid and
+ * scaled to the page. Text effects: letter-spaced brand line, distressed
+ * heavy condensed title, offset echo shadow (version B). Drop a photo on the
+ * page and use "Fill page" to put it behind everything.
+ */
+function reelText(W, H, { brand, line1, line2, echo }) {
+  const s = W / 1536;
+  const y = (v) => (v / 2720) * H;
+  const title = {
+    fontFamily: "Anton",
+    align: "center",
+    lineHeight: 1,
+    x: 0,
+    w: W,
+    stretch: 112,
+    distress: { amount: 80, scale: 3.2, seed: 11 },
+  };
+  return [
+    createText({
+      text: "HUBS BEATS",
+      fontFamily: "Montserrat",
+      fontSize: 60 * s,
+      color: brand,
+      letterSpacing: 400,
+      lineHeight: 1,
+      x: 0,
+      y: y(echo ? 406 : 349),
+      w: W,
+    }),
+    createText({
+      ...title,
+      text: "NEVER KNEW YOU",
+      fontSize: (echo ? 170 : 182) * s,
+      letterSpacing: echo ? 5 : 0,
+      color: line1,
+      outline: { width: 5 * s, color: line1 },
+      y: y(echo ? 1711 : 1683),
+    }),
+    createText({
+      ...title,
+      text: "LIKE THAT",
+      fontSize: (echo ? 298 : 314) * s,
+      letterSpacing: echo ? 10 : 5,
+      color: line2,
+      outline: { width: 7 * s, color: line2 },
+      y: y(echo ? 1895 : 1873),
+      distress: { amount: 80, scale: 2.2, seed: 23 },
+      shadow: echo
+        ? { x: -12 * s, y: 8 * s, blur: 0, color: "#2a4fc4", opacity: 1 }
+        : null,
+    }),
+  ];
+}
+
+const fade = (W, H, from, to, stops) =>
+  createShape("rect", {
+    x: 0,
+    y: from * H,
+    w: W,
+    h: (to - from) * H,
+    fill: "#000000",
+    gradient: { type: "linear", angle: 180, stops },
+  });
+
+const glow = (x, y, w, h, color, alpha, blend = "screen") =>
+  createShape("rect", {
+    x,
+    y,
+    w,
+    h,
+    fill: color,
+    blend,
+    gradient: {
+      type: "radial",
+      cx: 0.5,
+      cy: 0.5,
+      stops: [
+        [0, color, alpha],
+        [0.7, color, 0],
+      ],
+    },
+  });
+
+TEMPLATES.push(
+  {
+    name: "Reel cover · night crew",
+    preset: "reel",
+    build(W, H) {
+      return {
+        background: { gradient: ["#0b0e14", "#1b130c"], angle: 180 },
+        elements: [
+          glow(-W * 0.25, H * 0.05, W * 0.9, W * 0.9, "#ff8a1f", 0.55),
+          glow(W * 0.1, H * 0.12, W * 0.12, W * 0.12, "#ffd28a", 0.9),
+          fade(W, H, 0.55, 1, [
+            [0, "#000000", 0],
+            [1, "#000000", 0.85],
+          ]),
+          createShape("rect", {
+            x: 0,
+            y: 0,
+            w: W,
+            h: H,
+            fill: "#000000",
+            gradient: {
+              type: "radial",
+              cx: 0.5,
+              cy: 0.45,
+              stops: [
+                [0.5, "#000000", 0],
+                [1, "#000000", 0.75],
+              ],
+            },
+          }),
+          ...reelText(W, H, {
+            brand: "#d9d9d9",
+            line1: "#ecebe6",
+            line2: "#f15a1d",
+          }),
+        ],
+      };
+    },
+  },
+  {
+    name: "Reel cover · split statue",
+    preset: "reel",
+    build(W, H) {
+      return {
+        background: { color: "#030303" },
+        elements: [
+          glow(-W * 0.35, H * 0.22, W * 0.9, W * 1.1, "#d01a22", 0.55),
+          glow(W * 0.45, H * 0.18, W * 0.9, W * 1.1, "#1d4fd0", 0.55),
+          glow(W * 0.1, H * 0.12, W * 0.8, W * 0.6, "#8a95a8", 0.18),
+          fade(W, H, 0.6, 1, [
+            [0, "#000000", 0],
+            [0.6, "#000000", 0.9],
+            [1, "#000000", 1],
+          ]),
+          ...reelText(W, H, {
+            brand: "#b4c2dc",
+            line1: "#ebebeb",
+            line2: "#c8161d",
+            echo: true,
+          }),
+        ],
+      };
+    },
+  },
+);
+
 /** Builds a template page's contents with fresh ids. */
 export function buildTemplate(template, design) {
   const page = template.build(design.width, design.height);
