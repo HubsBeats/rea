@@ -5,6 +5,7 @@ import {
   distressTexture,
   distressTile,
   fillGradient,
+  fillGrain,
   rgba,
   textBleed,
 } from "./effects.js";
@@ -142,6 +143,17 @@ function drawText(ctx, el) {
   const t = ctx.getTransform();
   const s = Math.hypot(t.a, t.b) || 1;
   const pad = textBleed(el);
+  // el.h is only kept in sync where the text is laid out in the DOM (the
+  // editor); thumbnails elsewhere measure the wrapped lines instead.
+  ctx.save();
+  ctx.font = fontString(el);
+  if ("letterSpacing" in ctx)
+    ctx.letterSpacing = `${(el.letterSpacing / 1000) * el.fontSize}px`;
+  const k = (el.stretch ?? 100) / 100;
+  const text = el.uppercase ? el.text.toUpperCase() : el.text;
+  const rows = wrapText(ctx, text, el.w / k + 0.5).length;
+  ctx.restore();
+  el = { ...el, h: Math.max(el.h, rows * el.fontSize * el.lineHeight) };
   const W = (el.w + pad * 2) * s;
   const H = (el.h + pad * 2) * s;
   const glyphs = layer(W, H);
@@ -198,7 +210,8 @@ async function drawImage(ctx, el) {
 function drawVector(ctx, el) {
   if (el.type === "shape") {
     const path = new Path2D(shapePath(el));
-    if (el.gradient) fillGradient(ctx, path, el.gradient, el.w, el.h);
+    if (el.grain) fillGrain(ctx, path, el.grain);
+    else if (el.gradient) fillGradient(ctx, path, el.gradient, el.w, el.h);
     else {
       ctx.fillStyle = el.fill;
       ctx.fill(path);

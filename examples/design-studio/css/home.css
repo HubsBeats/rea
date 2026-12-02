@@ -209,6 +209,7 @@ body.home {
   border-radius: 12px;
   background: var(--surface-2);
   display: grid;
+  grid-template-rows: 100%;
   place-items: center;
   overflow: hidden;
   transition: box-shadow 0.15s;
@@ -222,6 +223,7 @@ body.home {
 .card-thumb canvas {
   max-width: 88%;
   max-height: 88%;
+  object-fit: contain;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 

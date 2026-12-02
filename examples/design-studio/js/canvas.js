@@ -3,7 +3,7 @@
 import { backgroundCss } from "./model.js";
 import { dashArray, lineHeadPath, linePath, shapePath } from "./shapes.js";
 import { icon } from "./icons.js";
-import { styleTextEffects, svgGradient } from "./effects.js";
+import { styleTextEffects, svgGradient, svgGrainPattern } from "./effects.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -72,7 +72,13 @@ function buildContent(el) {
   box.style.transform = flip;
   if (el.type === "shape") {
     let fill = el.fill;
-    if (el.gradient) {
+    if (el.grain) {
+      const defs = document.createElementNS(SVG_NS, "defs");
+      const id = `grain-${el.id}`;
+      defs.append(svgGrainPattern(id, el.grain));
+      box.append(defs);
+      fill = `url(#${id})`;
+    } else if (el.gradient) {
       const defs = document.createElementNS(SVG_NS, "defs");
       const id = `grad-${el.id}`;
       defs.append(svgGradient(id, el.gradient, el.w, el.h));
@@ -205,6 +211,9 @@ export class CanvasView {
       }
       node.dataset.type = el.type;
       node.classList.toggle("locked", el.locked);
+      // A locked grain layer covers the page; let clicks reach what is below.
+      // It stays selectable from the Layers panel.
+      node.classList.toggle("passthrough", !!(el.locked && el.grain));
       Object.assign(node.style, {
         left: `${el.x}px`,
         top: `${el.y}px`,

@@ -1,6 +1,7 @@
 // Original content library: illustrations, text presets and templates.
 // Everything here is drawn in code for this project; no third-party assets.
 
+import { BUILTIN_BRANDS, styleProps } from "./brand.js";
 import {
   createImage,
   createLine,
@@ -522,8 +523,8 @@ function reelText(W, H, { brand, line1, line2, echo }) {
   return [
     createText({
       text: "HUBS BEATS",
-      fontFamily: "Montserrat",
-      fontSize: 60 * s,
+      fontFamily: "Barlow",
+      fontSize: 62 * s,
       color: brand,
       letterSpacing: 400,
       lineHeight: 1,
@@ -564,6 +565,19 @@ const fade = (W, H, from, to, stops) =>
     h: (to - from) * H,
     fill: "#000000",
     gradient: { type: "linear", angle: 180, stops },
+  });
+
+const grain = (W, H) =>
+  createShape("rect", {
+    x: 0,
+    y: 0,
+    w: W,
+    h: H,
+    fill: "#808080",
+    grain: { seed: 5, size: Math.max(1, Math.round(W / 1080)) },
+    blend: "overlay",
+    opacity: 0.3,
+    locked: true,
   });
 
 const glow = (x, y, w, h, color, alpha, blend = "screen") =>
@@ -616,10 +630,11 @@ TEMPLATES.push(
             },
           }),
           ...reelText(W, H, {
-            brand: "#d9d9d9",
-            line1: "#ecebe6",
-            line2: "#f15a1d",
+            brand: "#cdcdcd",
+            line1: "#e8e5de",
+            line2: "#ee5411",
           }),
+          grain(W, H),
         ],
       };
     },
@@ -645,11 +660,56 @@ TEMPLATES.push(
             line2: "#c8161d",
             echo: true,
           }),
+          grain(W, H),
         ],
       };
     },
   },
 );
+
+/**
+ * Square release artwork in the Drill Design kit (3000×3000 for streaming
+ * stores). Sizes follow the kit's text styles, scaled from a 1080px page.
+ */
+TEMPLATES.push({
+  name: "Release cover · drill",
+  preset: "album",
+  build(W, H) {
+    const kit = BUILTIN_BRANDS[0];
+    const s = Math.min(W, H) / 1080;
+    const style = (id) =>
+      styleProps(
+        kit.styles.find((x) => x.id === id),
+        s,
+      );
+    const t1 = style("title-1");
+    const t2 = style("title-2");
+    const y1 = H * 0.55;
+    const y2 = y1 + t1.fontSize * 0.925 + 30 * s - t2.fontSize * 0.065;
+    return {
+      background: { gradient: ["#0b0e14", "#07090d"], angle: 180 },
+      elements: [
+        glow(-W * 0.2, -H * 0.15, W * 1.0, H * 1.0, "#f29a3a", 0.5),
+        glow(W * 0.45, H * 0.1, W * 0.8, H * 0.8, "#1c2733", 0.9),
+        fade(W, H, 0.45, 1, [
+          [0, "#07090d", 0],
+          [0.45, "#07090d", 0.72],
+          [1, "#07090d", 0.9],
+        ]),
+        createText({
+          ...style("credit"),
+          text: "HUBS BEATS",
+          x: 0,
+          y: H * 0.085,
+          w: W,
+        }),
+        createText({ ...t1, text: "NEVER KNEW YOU", x: 0, y: y1, w: W }),
+        createText({ ...t2, text: "LIKE THAT", x: 0, y: y2, w: W }),
+        grain(W, H),
+      ],
+    };
+  },
+});
 
 /** Builds a template page's contents with fresh ids. */
 export function buildTemplate(template, design) {

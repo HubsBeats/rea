@@ -4,6 +4,7 @@ import { FONTS, documentColors } from "./model.js";
 import { icon } from "./icons.js";
 import { closePopover, colorPicker, h, openPopover } from "./popover.js";
 import { BLEND_MODES, defaultGradient, gradientCss } from "./effects.js";
+import { activeBrand } from "./brand.js";
 
 /** Text effect presets: each returns the effect fields for a text element. */
 const TEXT_EFFECTS = [
@@ -211,9 +212,20 @@ export class Toolbar {
         size,
         btn("Increase font size", "plus", step(1)),
       ),
-      this.colorButton("Text color", el.color, (c) => this.set({ color: c }), {
-        textStyle: true,
-      }),
+      this.colorButton(
+        "Text color",
+        el.color,
+        // An outline in the text's own color thickens it; keep them together.
+        (c) =>
+          this.store.patch(this.ids(), (e) =>
+            e.outline?.color === e.color
+              ? { color: c, outline: { ...e.outline, color: c } }
+              : { color: c },
+          ),
+        {
+          textStyle: true,
+        },
+      ),
       btn("Bold", "bold", () => this.actions.toggleText("bold"), {
         active: el.bold,
       }),
@@ -455,18 +467,32 @@ export class Toolbar {
     const list = h("div.font-list");
     const fill = () => {
       const q = search.value.toLowerCase();
+      const item = (f, role) =>
+        h(
+          "button.font-item",
+          {
+            class: `font-item${f === currentFont ? " active" : ""}`,
+            style: { fontFamily: `"${f}"` },
+            onclick: () => (this.set({ fontFamily: f }), closePopover()),
+          },
+          f,
+          role ? h("small.font-role", {}, role) : null,
+        );
+      const kit = activeBrand();
+      const brand = kit
+        ? ["heading", "subheading", "body"]
+            .map((role) => [kit.fonts[role], role])
+            .filter(([f]) => f && f.toLowerCase().includes(q))
+        : [];
       list.replaceChildren(
-        ...FONTS.filter((f) => f.toLowerCase().includes(q)).map((f) =>
-          h(
-            "button.font-item",
-            {
-              class: `font-item${f === currentFont ? " active" : ""}`,
-              style: { fontFamily: `"${f}"` },
-              onclick: () => (this.set({ fontFamily: f }), closePopover()),
-            },
-            f,
-          ),
-        ),
+        ...(brand.length
+          ? [
+              h("h4.font-group", {}, `Brand fonts · ${kit.name}`),
+              ...brand.map(([f, role]) => item(f, role)),
+              h("h4.font-group", {}, "All fonts"),
+            ]
+          : []),
+        ...FONTS.filter((f) => f.toLowerCase().includes(q)).map((f) => item(f)),
       );
     };
     search.addEventListener("input", fill);
@@ -619,7 +645,15 @@ export class Toolbar {
       );
     g.stops.forEach(([offset, color, alpha], i) => {
       out.push(
-        h("h4", {}, i === 0 ? "Start" : "End"),
+        h(
+          "h4",
+          {},
+          i === 0
+            ? "Start"
+            : i === g.stops.length - 1
+              ? "End"
+              : `Stop ${i + 1}`,
+        ),
         this.colorField("Color", color, stopSet(i, 1)),
         this.slider(
           "Opacity",

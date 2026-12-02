@@ -74,7 +74,7 @@ if (shots) await mkdir(shots, { recursive: true });
 try {
   await step("home page lists presets and templates", async () => {
     await page.goto(`${base}/index.html`);
-    assert.equal(await page.locator(".category").count(), 9);
+    assert.equal(await page.locator(".category").count(), 10);
     await page.waitForSelector("#template-grid .design-card");
     await shot("01-home");
   });
@@ -380,6 +380,68 @@ try {
       assert.deepEqual(size, [1536, 2720]);
     },
   );
+
+  await step(
+    "brand kit: styles, colors, saved styles, export and import",
+    async () => {
+      await page.goto(`${base}/editor.html?preset=album`);
+      await page.waitForSelector(".page-frame");
+      await page.click('button[data-tab="brand"]');
+      assert.equal(await page.inputValue(".brand-name"), "Drill Design");
+      // A text style adds styled text.
+      await page.click(".brand-style-btn >> nth=1");
+      let d = await state();
+      let el = d.pages[0].elements.at(-1);
+      assert.equal(el.fontFamily, "Anton");
+      assert.equal(el.color, "#ee5411");
+      assert.ok(el.distress && el.stretch === 112);
+      assert.ok(Math.abs(el.fontSize - 221 * (3000 / 1080)) < 1);
+      // A brand color restyles the selected text.
+      await page.click(".brand-color .swatch >> nth=1");
+      el = (await state()).pages[0].elements.at(-1);
+      assert.equal(el.color, "#e8e5de");
+      assert.equal(el.outline.color, "#e8e5de");
+      // Save the selection as a new style; the kit becomes an edited copy.
+      await page.click('button:has-text("Save selected text as a style")');
+      assert.equal(await page.locator(".brand-style").count(), 6);
+      assert.ok(await page.locator('.brand-action:has-text("Reset")').count());
+      // Brand colors show in the color picker.
+      await page.click('button[aria-label="Text color"]');
+      assert.ok(
+        await page.locator('.color-picker h4:has-text("Brand colors")').count(),
+      );
+      await page.click('button[aria-label="Text color"]');
+      // Export then import the kit as a new one.
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.click('.brand-action:has-text("Export")'),
+      ]);
+      const file = await download.path();
+      const chooser = page.waitForEvent("filechooser");
+      await page.click('.brand-action:has-text("Import")');
+      await (await chooser).setFiles(file);
+      await page.waitForFunction(
+        () => document.querySelectorAll(".brand-select option").length === 2,
+      );
+      await page.click('.brand-action:has-text("Delete")');
+      await page.click('.brand-action:has-text("Reset")');
+      assert.equal(await page.locator(".brand-style").count(), 5);
+      await shot("11-brand");
+    },
+  );
+
+  await step("film grain and title band overlays", async () => {
+    await page.click('button[data-tab="elements"]');
+    await page.click('.tile[title="Title band"]');
+    await page.click('.tile[title="Film grain"]');
+    const els = (await state()).pages[0].elements;
+    assert.equal(els.at(-2).gradient.stops.length, 3);
+    assert.ok(els.at(-1).grain && els.at(-1).locked);
+    assert.equal(
+      await page.locator(`.el[data-id="${els.at(-1).id}"] pattern`).count(),
+      1,
+    );
+  });
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join("\n")}`);
   console.log(`\n${steps.length} checks passed`);

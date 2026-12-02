@@ -64,6 +64,14 @@ export const DESIGN_PRESETS = [
     group: "Video",
   },
   {
+    id: "album",
+    label: "Release cover",
+    width: 3000,
+    height: 3000,
+    color: "#ee5411",
+    group: "Music",
+  },
+  {
     id: "logo",
     label: "Logo",
     width: 500,
@@ -91,6 +99,7 @@ export const FONTS = [
   "Oswald",
   "Bebas Neue",
   "Anton",
+  "Barlow",
   "Pacifico",
   "Caveat",
   "Space Grotesk",

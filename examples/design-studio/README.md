@@ -86,6 +86,28 @@ thumbnails are saved in the browser's `localStorage`.
 - Every effect is drawn by the same helpers on the canvas and in the PNG
   export (`js/effects.js`), so downloads match what you see.
 
+**Brand kits** (Brand tab)
+
+- Kits hold brand colors (name, value and usage), brand fonts (heading,
+  subheading, body), text styles that include effects, logos, photos, brand
+  templates and written guidelines.
+- Click a color to apply it to the selection or the page background. Click a
+  text style to add it, or select text first to restyle it. Click a photo to
+  put it behind everything on the page, and "Save selected text as a style"
+  to capture a look.
+- Brand colors appear first in every color picker and brand fonts first in
+  the font list. "Apply brand to this page" switches fonts and moves each
+  color to the nearest brand color.
+- New, duplicate, export and import kits as `.brand.json` files. Kits are
+  saved in this browser.
+- Ships with **Drill Design** (from the Drill Design design system: night,
+  bone, signal-orange and smoke, Anton title, Barlow credit, distress,
+  title band, film grain) and its brand templates: two reel covers and a
+  3000 × 3000 release cover. Editing a built-in kit saves a local copy you
+  can reset.
+- Overlays add a "Title band" (soft black band behind a title) and "Film
+  grain" (a locked overlay layer that lets clicks through).
+
 **Keyboard shortcuts**
 
 | Keys                       | Action                            |
@@ -103,29 +125,30 @@ thumbnails are saved in the browser's `localStorage`.
 
 ## Code map
 
-| File                           | Responsibility                                                  |
-| ------------------------------ | --------------------------------------------------------------- |
-| `js/model.js`                  | Design/page/element model, presets, fonts, palette              |
-| `js/store.js`                  | State, selection, undo history, `localStorage` saves            |
-| `js/shapes.js`                 | Shape geometry as SVG paths (shared with the exporter)          |
-| `js/canvas.js`                 | DOM rendering of pages, elements and selection overlay          |
-| `js/interact.js`               | Move, resize, rotate, marquee, smart guides, text edit, drawing |
-| `js/actions.js`                | Editing commands (arrange, align, clipboard, pages, resize)     |
-| `js/toolbar.js`                | Contextual toolbar and its popovers                             |
-| `js/panels.js`, `js/layers.js` | Side rail and object panel tabs                                 |
-| `js/library.js`                | Original illustrations, text presets and templates              |
-| `js/exporter.js`               | Canvas rasteriser for PNG/JPG, thumbnails and Present           |
-| `js/effects.js`                | Text shadow/outline/distress, gradient fills, blend modes       |
-| `js/presenter.js`              | Page grid view and Present mode                                 |
-| `js/editor.js`, `js/home.js`   | Page bootstraps                                                 |
+| File                              | Responsibility                                                  |
+| --------------------------------- | --------------------------------------------------------------- |
+| `js/model.js`                     | Design/page/element model, presets, fonts, palette              |
+| `js/store.js`                     | State, selection, undo history, `localStorage` saves            |
+| `js/shapes.js`                    | Shape geometry as SVG paths (shared with the exporter)          |
+| `js/canvas.js`                    | DOM rendering of pages, elements and selection overlay          |
+| `js/interact.js`                  | Move, resize, rotate, marquee, smart guides, text edit, drawing |
+| `js/actions.js`                   | Editing commands (arrange, align, clipboard, pages, resize)     |
+| `js/toolbar.js`                   | Contextual toolbar and its popovers                             |
+| `js/panels.js`, `js/layers.js`    | Side rail and object panel tabs                                 |
+| `js/library.js`                   | Original illustrations, text presets and templates              |
+| `js/exporter.js`                  | Canvas rasteriser for PNG/JPG, thumbnails and Present           |
+| `js/effects.js`                   | Text shadow/outline/distress, gradient fills, grain, blending   |
+| `js/brand.js`, `js/brandpanel.js` | Brand kits (data, storage, import/export) and the Brand tab     |
+| `js/presenter.js`                 | Page grid view and Present mode                                 |
+| `js/editor.js`, `js/home.js`      | Page bootstraps                                                 |
 
 ## Tests
 
 `tests/smoke.mjs` serves the app, drives it with Playwright's Chromium and
-checks 23 end-to-end flows (adding, moving with guides, resizing, rotating,
+checks 25 end-to-end flows (adding, moving with guides, resizing, rotating,
 text editing, toolbar changes, layers, drawing, templates, pages, resize,
-PNG download, Present, autosave, reel template, text effects, overlays
-and blend modes):
+PNG download, Present, autosave, reel template, text effects, overlays,
+blend modes, brand kits and film grain):
 
 ```bash
 node examples/design-studio/tests/smoke.mjs --shots /tmp/pixelpad-shots

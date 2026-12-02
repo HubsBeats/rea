@@ -302,3 +302,62 @@ export function gradientCss(g, checker = true) {
     ? `${css}, repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 8px 8px`
     : css;
 }
+
+/* ---------- film grain ---------- */
+
+const GRAIN = 256;
+const grainCache = new Map();
+
+/** Seeded, tileable monochrome noise: mid-grey speckle with random alpha. */
+export function grainTexture(seed = 1) {
+  if (grainCache.has(seed)) return grainCache.get(seed);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = GRAIN;
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(GRAIN, GRAIN);
+  const rand = mulberry32(seed * 104729 + 3);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = rand() < 0.5 ? 0 : 255;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = Math.round(rand() ** 1.6 * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  const entry = { canvas, url: canvas.toDataURL("image/png") };
+  grainCache.set(seed, entry);
+  return entry;
+}
+
+/** Grain tile size in design px (one noise texel = `size` px). */
+export const grainTile = (grain) => GRAIN * (grain.size ?? 1.5);
+
+/** SVG <pattern> that tiles the grain texture across a shape. */
+export function svgGrainPattern(id, grain) {
+  const NS = "http://www.w3.org/2000/svg";
+  const tile = grainTile(grain);
+  const pattern = document.createElementNS(NS, "pattern");
+  pattern.id = id;
+  pattern.setAttribute("patternUnits", "userSpaceOnUse");
+  pattern.setAttribute("width", tile);
+  pattern.setAttribute("height", tile);
+  const image = document.createElementNS(NS, "image");
+  image.setAttribute("href", grainTexture(grain.seed ?? 1).url);
+  image.setAttribute("width", tile);
+  image.setAttribute("height", tile);
+  image.setAttribute("preserveAspectRatio", "none");
+  image.style.imageRendering = "pixelated";
+  pattern.append(image);
+  return pattern;
+}
+
+/** Fills a path with the grain texture on a 2D canvas. */
+export function fillGrain(ctx, path, grain) {
+  const { canvas } = grainTexture(grain.seed ?? 1);
+  const pattern = ctx.createPattern(canvas, "repeat");
+  const k = grainTile(grain) / GRAIN;
+  pattern.setTransform(new DOMMatrix().scale(k, k));
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = pattern;
+  ctx.fill(path);
+  ctx.restore();
+}

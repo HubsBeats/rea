@@ -21,10 +21,12 @@ import { gradientCss } from "./effects.js";
 import { icon } from "./icons.js";
 import { h, toast } from "./popover.js";
 import { layersTab, projectsTab } from "./layers.js";
+import { brandTab } from "./brandpanel.js";
 
 const TABS = [
   { id: "design", label: "Design", icon: "design" },
   { id: "elements", label: "Elements", icon: "elements" },
+  { id: "brand", label: "Brand", icon: "brand" },
   { id: "text", label: "Text", icon: "text" },
   { id: "uploads", label: "Uploads", icon: "upload" },
   { id: "draw", label: "Draw", icon: "draw" },
@@ -109,14 +111,24 @@ export class Panels {
   }
 
   /** Re-renders the panel when it shows design-dependent content. */
-  refresh() {
+  refresh(reason) {
     if (this.tab === "layers" && !this.dragLayer) this.renderPanel();
+    if (
+      this.tab === "brand" &&
+      reason === "selection" &&
+      !(
+        this.panel.contains(document.activeElement) &&
+        document.activeElement.matches("input, textarea, select")
+      )
+    )
+      this.renderPanel();
   }
 
   renderPanel() {
     const builders = {
       design: () => this.designTab(),
       elements: () => this.elementsTab(),
+      brand: () => brandTab(this),
       text: () => this.textTab(),
       uploads: () => this.uploadsTab(),
       draw: () => this.drawTab(),
@@ -356,6 +368,19 @@ export class Panels {
         },
         "screen",
       ],
+      [
+        "Title band",
+        { x: 0, y: H * 0.5, w: W, h: H * 0.4 },
+        {
+          type: "linear",
+          angle: 180,
+          stops: [
+            [0, "#000000", 0],
+            [0.5, "#000000", 0.72],
+            [1, "#000000", 0],
+          ],
+        },
+      ],
     ].map(([name, geo, gradient, blend]) =>
       this.tile(
         h("div.overlay-thumb", {
@@ -369,6 +394,24 @@ export class Panels {
             blend: blend ?? "normal",
           }),
         { title: name, keepPosition: true },
+      ),
+    );
+    overlays.push(
+      this.tile(
+        h("div.overlay-thumb.grain-thumb"),
+        () =>
+          createShape("rect", {
+            x: 0,
+            y: 0,
+            w: W,
+            h: H,
+            fill: "#808080",
+            grain: { seed: 5, size: Math.max(1, Math.round(W / 1080)) },
+            blend: "overlay",
+            opacity: 0.35,
+            locked: true,
+          }),
+        { title: "Film grain", keepPosition: true },
       ),
     );
     return h(
