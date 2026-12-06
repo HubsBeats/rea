@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { analyzeJavaScriptSemantics } from "./javascriptSemanticAnalysis.js";
 
 import type {
   JavaScriptSemanticBinding,
@@ -16,6 +17,12 @@ export const bindingsNamed = (
   name: string,
 ): JavaScriptSemanticBinding[] =>
   ir.bindings.filter(({ name: candidate }) => candidate === name);
+
+export const bindingById = (
+  ir: JavaScriptSemanticIr,
+  bindingId: string,
+): JavaScriptSemanticBinding | undefined =>
+  ir.bindings.find(({ bindingId: candidate }) => candidate === bindingId);
 
 export const onlyBinding = (
   ir: JavaScriptSemanticIr,
@@ -36,6 +43,12 @@ export const onlyCallable = (ir: JavaScriptSemanticIr, name: string) => {
     throw new Error(`Expected one callable named ${name}`);
   return callables[0];
 };
+
+export const resultValue = (body: string) =>
+  onlyCallable(
+    analyzeJavaScriptSemantics(`export function result() { ${body} }`),
+    "result",
+  ).returnSites[0]?.value;
 
 export const topLevelBinding = (
   ir: JavaScriptSemanticIr,

@@ -1,73 +1,55 @@
-import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import { relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const exec = promisify(execFile);
+import { AGENTENV_BRIDGE_SOURCES } from "../src/desktop/AgentEnvBridgeSources.ts";
+import { GHIDRA_BRIDGE_SOURCES } from "../src/ghidra/GhidraBridgeSources.ts";
+
 const packedHopperBridge = "package/bridge/hopper_bridge.py";
-const packedGhidraBridge = "package/bridge/ghidra/ReaGhidraBridge.java";
+const packedCutterBridge = "package/bridge/cutter/rea_bridge.py";
+const packedHexRaysBridge = "package/bridge/ida/hexrays_queries.py";
+const root = fileURLToPath(new URL("../", import.meta.url));
+const packedAgentEnvSources = Object.values(AGENTENV_BRIDGE_SOURCES).map(
+  (url) => `package/${relative(root, fileURLToPath(url)).split(sep).join("/")}`,
+);
 
-/** Verify regex search through the packaged production bridge. */
-export async function verifyPackedBridge({
-  root,
-  workspace,
-  tarball,
-  packedFiles,
-}) {
-  if (!packedFiles.includes(packedHopperBridge))
-    throw new Error("package omitted the Hopper bridge");
-  if (!packedFiles.includes(packedGhidraBridge))
-    throw new Error("package omitted the Ghidra bridge");
-  await exec("tar", ["-xf", join(root, tarball), "-C", workspace]);
-  const ghidraSource = await readFile(
-    join(workspace, packedGhidraBridge),
-    "utf8",
-  );
-  for (const commitment of [
-    "extends HeadlessScript",
-    'request.method.equals("ping")',
-    'request.method.equals("shutdown")',
-    'boolean readOnly = !descriptor.transport.equals("unix-socket")',
-    'result.addProperty("read_only", readOnly)',
-    'case "annotate_native_function"',
-    'currentProgram.startTransaction("REA function annotations")',
-    "currentProgram.endTransaction(transaction, commit)",
-    "analysisTimeoutOccurred()",
-  ])
-    if (!ghidraSource.includes(commitment))
-      throw new Error(`packaged Ghidra bridge omitted ${commitment}`);
-  const probe = JSON.parse(
-    (
-      await exec("python3", [
-        join(root, "tests/fixtures/bridgeSearchProbe.py"),
-        join(workspace, packedHopperBridge),
-        JSON.stringify({
-          action: "search",
-          items: [
-            ["0x1000", "REA_GHIDRA_INVENTORY_ENTRY"],
-            ["0x2000", "unrelated"],
-            ["0x3000", "REA_GHIDRA_LEAF_VALUE"],
-          ],
-          params: {
-            pattern: "^REA_GHIDRA_(?:INVENTORY_ENTRY|LEAF_VALUE)$",
-            mode: "regex",
-            case_sensitive: true,
-          },
-        }),
-      ])
-    ).stdout,
-  );
-  const matches = probe.result;
+/** Check shipped bridge files; real-provider lanes verify runtime behavior. */
+export async function verifyPackedBridge({ tarball, packedFiles, commands }) {
   if (
-    probe.ok !== true ||
-    !Array.isArray(matches) ||
-    matches.length !== 2 ||
-    matches[0]?.address !== "0x1000" ||
-    matches[0]?.value !== "REA_GHIDRA_INVENTORY_ENTRY" ||
-    matches[1]?.address !== "0x3000" ||
-    matches[1]?.value !== "REA_GHIDRA_LEAF_VALUE"
-  )
-    throw new Error(
-      `packaged Hopper bridge regex search drifted: ${JSON.stringify(probe)}`,
-    );
+    packedFiles.some(
+      (path) => path.includes("__pycache__") || path.endsWith(".pyc"),
+    )
+  ) {
+    throw new Error("package contained generated Python bytecode");
+  }
+  for (const path of [
+    packedHopperBridge,
+    packedCutterBridge,
+    packedHexRaysBridge,
+    ...packedAgentEnvSources,
+    ...Object.values(GHIDRA_BRIDGE_SOURCES).map(
+      (name) => `package/bridge/ghidra/${name}`,
+    ),
+  ]) {
+    if (!packedFiles.includes(path)) throw new Error(`package omitted ${path}`);
+  }
+  // Read the packed source without extracting into the caller's leased root.
+  // Only the interpreter's standard library is needed; caller-local modules
+  // and site startup hooks must not replace the parser or execute here.
+  for (const path of [packedHopperBridge, packedHexRaysBridge])
+    await commands.exec("python3", [
+      "-I",
+      "-S",
+      "-c",
+      [
+        "import ast, sys, tarfile",
+        "with tarfile.open(sys.argv[1]) as archive:",
+        "    member = archive.getmember(sys.argv[2])",
+        "    if not member.isfile():",
+        "        raise ValueError(f'{member.name} is not a regular file')",
+        "    with archive.extractfile(member) as source:",
+        "        ast.parse(source.read().decode('utf-8'), filename=sys.argv[2])",
+      ].join("\n"),
+      tarball,
+      path,
+    ]);
 }

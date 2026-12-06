@@ -1,26 +1,15 @@
 import { formatGeneratedFile } from "./format-generated-file.mjs";
 
-import { assertSameNames, digest, loadSources } from "./catalog-core.mjs";
-import {
-  createCliInventory,
-  cliCommandDescriptionIssues,
-  cliCommandOptionNames,
-} from "./catalog-cli.mjs";
+import { assertSameNames, loadSources } from "./catalog-core.mjs";
+import { createCliInventory } from "./catalog-cli.mjs";
 import { providerCatalog, toolFamilyCatalog } from "./catalog-builders.mjs";
-
-export {
-  createCliInventory,
-  cliCommandDescriptionIssues,
-  cliCommandOptionNames,
-};
-
-/** Return the stable digest for the source-derived provider projection. */
-export const providerCatalogDigest = (providers) => digest(providers);
 
 /** Project current runtime contracts into deterministic, machine-readable facts. */
 export const createProductCatalog = async (root) => {
   const sources = await loadSources(root);
-  const cli = createCliInventory(sources.cli.createCli());
+  const cli = createCliInventory(
+    sources.cliRegistry.cliCommands(sources.cli.createCli()),
+  );
   assertSameNames(
     "Primary CLI inventory",
     cli.primary,
@@ -56,18 +45,19 @@ export const createProductCatalog = async (root) => {
       aliases: cli.aliases,
     },
     runtime_catalog: {
-      counts: sources.catalogIdentity.CATALOG_IDENTITY.counts,
+      counts: sources.catalogIdentity.DEFAULT_CATALOG_IDENTITY.counts,
       digests: {
-        ...sources.catalogIdentity.CATALOG_IDENTITY.digests,
-        providers_sha256: providerCatalogDigest(providers),
+        // Full runtime schema digests belong to server identity, not this facts projection.
+        providers_sha256:
+          sources.catalogIdentity.digestCatalogProjection(providers),
       },
     },
   };
 };
 
-/** Stable checked-in representation of the product catalog. */
+/** Stable build-generated representation of the product catalog. */
 export const serializeProductCatalog = (catalog) =>
   formatGeneratedFile(
-    "docs/product-catalog.json",
+    "docs/public/product-catalog.json",
     JSON.stringify(catalog, null, 2),
   );

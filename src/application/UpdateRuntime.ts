@@ -1,19 +1,28 @@
-import { realpath } from "node:fs/promises";
-import { homedir } from "node:os";
+import { HOST_PLATFORM } from "../platform/HostPlatform.js";
+import { realpath, stat } from "node:fs/promises";
+import { homeDirectoryFromEnvironment } from "../config/homeDirectory.js";
+import { absoluteCallerPath } from "../filesystem/callerPath.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import spawn from "cross-spawn";
-import { z } from "zod";
+import { lt, valid } from "semver";
 
 import { PRODUCT_IDENTITY } from "../identity.js";
+import { ArtifactResourceScope } from "../resources/index.js";
 import { err, ok, type Result } from "../domain/result.js";
+import { safeParseJson } from "../domain/safeJson.js";
 import {
   updateInstallCommand,
+  type BunInstallation,
   type NpmInstallation,
+  type ReleaseLookupFailure,
   type UpdateHost,
-  type UpdateOutput,
+  type UpdateInstallation,
 } from "./Update.js";
 import { planIntegrationMaintenance } from "./UpdateMaintenance.js";
+import { withoutPackageRunnerIdentity } from "./ClientRegistrationIdentity.js";
+import { fridaBindingReadiness } from "../frida/FridaBindingReadiness.js";
+import { UpdateCommandRunner } from "./UpdateCommandRunner.js";
+import { errorMessage } from "../kernel/errorMessage.js";
 
 /** npm filesystem queries used to identify the installation being updated. */
 export interface NpmInstallationHost {
@@ -22,60 +31,11 @@ export interface NpmInstallationHost {
   globalPrefix(): Promise<string>;
 }
 
-/** Run an updater subprocess with complete diagnostics and isolated machine output. */
-export const runUpdateCommand = (
-  command: readonly string[],
-  output: UpdateOutput = "structured",
-): Promise<Result<string, string>> =>
-  new Promise((resolveResult) => {
-    const [executable, ...args] = command;
-    if (executable === undefined) {
-      resolveResult(err("No executable supplied."));
-      return;
-    }
-    const environment = { ...process.env };
-    // A fresh installed entry point must not inherit npx's invocation identity.
-    delete environment.npm_command;
-    const child = spawn(executable, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: environment,
-      windowsHide: true,
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
-    child.stdout?.on("data", (chunk: string) => {
-      stdout += chunk;
-      if (output === "human") process.stderr.write(chunk);
-    });
-    child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk;
-      if (output === "human") process.stderr.write(chunk);
-    });
-    child.once("error", (cause) => resolveResult(err(cause.message)));
-    child.once("close", (code, signal) =>
-      resolveResult(
-        code === 0
-          ? ok(stdout.trim())
-          : err(
-              stderr.trim() ||
-                stdout.trim() ||
-                (signal === null
-                  ? `Process exited with code ${String(code)}.`
-                  : `Process terminated by ${signal}.`),
-            ),
-      ),
-    );
-  });
-
-const requireCommandOutput = async (
-  command: readonly string[],
-): Promise<string> => {
-  const result = await runUpdateCommand(command);
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
-};
+/** Filesystem queries used to identify a Bun global installation. */
+export interface BunInstallationHost {
+  canonicalPath(path: string): Promise<string>;
+  isFile(path: string): Promise<boolean>;
+}
 
 /** Resolve the global prefix only when it owns the running package. */
 export const detectNpmInstallation = async (
@@ -99,7 +59,7 @@ export const detectNpmInstallation = async (
       const prefix = await host.globalPrefix();
       return prefix.length === 0
         ? undefined
-        : { prefix, packageRoot: canonicalPackageRoot };
+        : { manager: "npm", prefix, packageRoot: canonicalPackageRoot };
     }
   } catch (cause: unknown) {
     // The curl installer uses a Unix prefix that may differ from npm's current default.
@@ -113,59 +73,286 @@ export const detectNpmInstallation = async (
     basename(library) !== "lib"
   )
     return undefined;
-  return { prefix: dirname(library), packageRoot: canonicalPackageRoot };
+  return {
+    manager: "npm",
+    prefix: dirname(library),
+    packageRoot: canonicalPackageRoot,
+  };
 };
 
-/** Create npm, registry, verification, and read-only maintenance effects. */
+const nonemptyEnvironment = (value: string | undefined): string | undefined =>
+  value === undefined || value.length === 0 ? undefined : value;
+
+/**
+ * Bun's global project directory for the selected environment, in Bun's precedence:
+ * BUN_INSTALL_GLOBAL_DIR, then $BUN_INSTALL/install/global, then
+ * $XDG_CACHE_HOME/.bun/install/global, then ~/.bun/install/global.
+ * Resolve against the caller's cwd before reusing the path as a subprocess cwd.
+ */
+export const bunGlobalDirectory = (
+  environment: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform,
+): string => {
+  const explicit = nonemptyEnvironment(environment.BUN_INSTALL_GLOBAL_DIR);
+  // Bun opens the explicit project path with native filesystem traversal;
+  // its derived BUN_INSTALL/XDG paths below are normalized lexically instead.
+  if (explicit !== undefined) return absoluteCallerPath(explicit);
+  const installRoot = nonemptyEnvironment(environment.BUN_INSTALL);
+  if (installRoot !== undefined)
+    return resolve(installRoot, "install", "global");
+  const cacheRoot =
+    nonemptyEnvironment(environment.XDG_CACHE_HOME) ??
+    homeDirectoryFromEnvironment(environment, platform);
+  return resolve(cacheRoot, ".bun", "install", "global");
+};
+
+/**
+ * Identify the running package as Bun's global installation.
+ * Bun walks up to an ancestor project when its global directory has no
+ * package.json, so the global manifest must exist before `bun add --global`
+ * can be trusted to update this package root.
+ */
+export const detectBunInstallation = async (
+  packageRoot: string,
+  globalDirectory: string,
+  host: BunInstallationHost,
+): Promise<BunInstallation | undefined> => {
+  try {
+    const canonicalPackageRoot = await host.canonicalPath(packageRoot);
+    const canonicalGlobalDirectory = await host.canonicalPath(globalDirectory);
+    const globalPackageRoot = await host.canonicalPath(
+      join(
+        canonicalGlobalDirectory,
+        "node_modules",
+        PRODUCT_IDENTITY.packageName,
+      ),
+    );
+    if (
+      canonicalPackageRoot !== globalPackageRoot ||
+      !(await host.isFile(join(canonicalGlobalDirectory, "package.json")))
+    )
+      return undefined;
+    return {
+      manager: "bun",
+      globalDirectory: canonicalGlobalDirectory,
+      packageRoot: canonicalPackageRoot,
+    };
+  } catch (cause: unknown) {
+    // best-effort cleanup: optional install-location probing; unknown means not Bun-managed.
+    void cause;
+    return undefined;
+  }
+};
+
+const INVALID_NPM_RELEASE_METADATA =
+  "Invalid npm release metadata: expected a version string or a single-element version array.";
+
+/** bun info arguments for dist-tags.latest; Bun resolves its configured registry. */
+const BUN_LATEST_VERSION_COMMAND: readonly string[] = [
+  "bun",
+  "info",
+  PRODUCT_IDENTITY.packageName,
+  "dist-tags.latest",
+  "--json",
+];
+
+/** npm view arguments for dist-tags.latest, scoped to the owning prefix when known. */
+const npmLatestVersionCommand = (
+  installation: NpmInstallation | undefined,
+): readonly string[] => [
+  "npm",
+  "view",
+  "--global",
+  ...(installation === undefined ? [] : ["--prefix", installation.prefix]),
+  PRODUCT_IDENTITY.packageName,
+  "dist-tags.latest",
+  "--json",
+  "--fetch-retries=0",
+  "--fetch-timeout=10000",
+];
+
+/**
+ * Read one latest version from `npm view --json`.
+ * npm 11 emits a JSON string. npm 12 emits that string as a one-element array.
+ */
+const parseNpmLatestVersion = (metadata: string): Result<string, string> => {
+  const decoded = safeParseJson(metadata);
+  if (!decoded.ok) return decoded;
+  const version = readNpmLatestVersion(decoded.value);
+  return version === undefined
+    ? err(INVALID_NPM_RELEASE_METADATA)
+    : ok(version);
+};
+
+const readNpmLatestVersion = (value: unknown): string | undefined => {
+  if (typeof value === "string") return nonemptyVersion(value);
+  if (!Array.isArray(value) || value.length !== 1) return undefined;
+  const only = value[0];
+  return typeof only === "string" ? nonemptyVersion(only) : undefined;
+};
+
+const nonemptyVersion = (value: string): string | undefined =>
+  value.length === 0 ? undefined : value;
+
+/** Classify `npm view` or `bun info` output as a version or a lookup failure. */
+const npmReleaseLookup = (
+  response: Result<string, string>,
+): Result<string, ReleaseLookupFailure> => {
+  if (!response.ok) return err({ kind: "unavailable", detail: response.error });
+  const parsed = parseNpmLatestVersion(response.value);
+  return parsed.ok
+    ? ok(parsed.value)
+    : err({ kind: "invalid-metadata", detail: parsed.error });
+};
+
+const isFile = async (path: string): Promise<boolean> => {
+  try {
+    return (await stat(path)).isFile();
+  } catch (cause: unknown) {
+    // best-effort cleanup: a missing or unreadable manifest is not an owned Bun global project.
+    void cause;
+    return false;
+  }
+};
+
+/**
+ * Environment and working directory for package-manager subprocesses.
+ * Bun commands run inside the identified global project with that directory
+ * pinned, so the caller's current project and Bun's ancestor search are never
+ * selected. npm keeps the caller's working directory; its prefix is explicit.
+ */
+const packageManagerContext = (
+  installation: UpdateInstallation | undefined,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): {
+  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  readonly workingDirectory: string | undefined;
+} =>
+  installation?.manager === "bun"
+    ? {
+        environment: {
+          ...environment,
+          BUN_INSTALL_GLOBAL_DIR: installation.globalDirectory,
+        },
+        workingDirectory: installation.globalDirectory,
+      }
+    : { environment, workingDirectory: undefined };
+
+/** Create package-manager, registry, verification, and read-only maintenance effects. */
 export const systemUpdateHost = (
   packageRoot = fileURLToPath(new URL("../..", import.meta.url)),
-  home = homedir(),
-): UpdateHost => ({
-  installation: () =>
-    detectNpmInstallation(packageRoot, {
-      canonicalPath: realpath,
-      globalRoot: () => requireCommandOutput(["npm", "root", "--global"]),
-      globalPrefix: () => requireCommandOutput(["npm", "prefix", "--global"]),
-    }),
-  latestVersion: async (installation) => {
-    const response = await runUpdateCommand([
-      "npm",
-      "view",
-      "--global",
-      ...(installation === undefined ? [] : ["--prefix", installation.prefix]),
-      PRODUCT_IDENTITY.packageName,
-      "dist-tags.latest",
-      "--json",
-      "--fetch-retries=0",
-      "--fetch-timeout=10000",
-    ]);
-    if (!response.ok) return response;
-    try {
-      const parsed = z.string().min(1).safeParse(JSON.parse(response.value));
-      return parsed.success
-        ? ok(parsed.data)
-        : err(`Invalid npm release metadata: ${parsed.error.message}`);
-    } catch (cause: unknown) {
-      return err(cause instanceof Error ? cause.message : String(cause));
-    }
-  },
-  installVersion: async (installation, version, output) => {
-    const result = await runUpdateCommand(
-      updateInstallCommand(installation, version),
-      output,
-    );
-    return result.ok ? ok(undefined) : result;
-  },
-  installedVersion: (installation) =>
-    runUpdateCommand([
-      process.execPath,
-      join(installation.packageRoot, "scripts", "rea.mjs"),
-      "--version",
-    ]),
-  planMaintenance: (installation) =>
-    planIntegrationMaintenance(
-      home,
-      join(installation.packageRoot, "scripts", "rea.mjs"),
-      runUpdateCommand,
-    ),
-});
+  home: string | undefined = undefined,
+  environment: Readonly<NodeJS.ProcessEnv> = process.env,
+  platform: NodeJS.Platform = HOST_PLATFORM.platform,
+): UpdateHost => {
+  const resources = new ArtifactResourceScope();
+  const commands = new UpdateCommandRunner();
+  const requireOutput = async (command: readonly string[]): Promise<string> => {
+    const result = await commands.runProbe(command, environment);
+    if (!result.ok) throw new Error(result.error.detail);
+    return result.value;
+  };
+  return {
+    installation: async () =>
+      (await detectBunInstallation(
+        packageRoot,
+        bunGlobalDirectory(environment, platform),
+        { canonicalPath: realpath, isFile },
+      )) ??
+      detectNpmInstallation(packageRoot, {
+        canonicalPath: realpath,
+        globalRoot: () => requireOutput(["npm", "root", "--global"]),
+        globalPrefix: () => requireOutput(["npm", "prefix", "--global"]),
+      }),
+    latestVersion: async (installation) => {
+      const context = packageManagerContext(installation, environment);
+      if (installation?.manager === "bun") {
+        const version = await commands.runProbe(
+          ["bun", "--version"],
+          context.environment,
+          "structured",
+          context.workingDirectory,
+        );
+        if (!version.ok)
+          return err({
+            kind: "package-manager-unavailable",
+            manager: "bun",
+            detail: version.error.detail,
+          });
+        const bunVersion = valid(version.value);
+        // bun info was introduced in 1.2.17; older releases reserve the command.
+        if (bunVersion === null || lt(bunVersion, "1.2.17"))
+          return err({
+            kind: "unsupported-package-manager",
+            detail: `REA updates for Bun global installations require Bun 1.2.17 or later; bun --version returned ${JSON.stringify(version.value)}. Upgrade Bun manually, then rerun rea update.`,
+          });
+      }
+      const result = await commands.runProbe(
+        installation?.manager === "bun"
+          ? BUN_LATEST_VERSION_COMMAND
+          : npmLatestVersionCommand(installation),
+        context.environment,
+        "structured",
+        context.workingDirectory,
+      );
+      if (!result.ok && result.error.kind === "launch")
+        return err({
+          kind: "package-manager-unavailable",
+          manager: installation?.manager ?? "npm",
+          detail: result.error.detail,
+        });
+      return npmReleaseLookup(result.ok ? result : err(result.error.detail));
+    },
+    installVersion: async (installation, version, output) => {
+      const context = packageManagerContext(installation, environment);
+      const result = await commands.runInstall(
+        updateInstallCommand(installation, version),
+        context.environment,
+        output,
+        context.workingDirectory,
+      );
+      return result.ok ? ok(undefined) : result;
+    },
+    installedVersion: async (installation) => {
+      const result = await commands.runProbe(
+        [
+          process.execPath,
+          join(installation.packageRoot, "scripts", "rea.mjs"),
+          "--version",
+        ],
+        environment,
+      );
+      return result.ok ? result : err(result.error.detail);
+    },
+    optionalProviderReadiness: async (installation) => [
+      await fridaBindingReadiness(
+        installation.packageRoot,
+        installation.manager,
+        withoutPackageRunnerIdentity(environment, platform),
+      ),
+    ],
+    planMaintenance: (installation) =>
+      planIntegrationMaintenance(
+        home ?? homeDirectoryFromEnvironment(environment, platform),
+        join(installation.packageRoot, "scripts", "rea.mjs"),
+        environment,
+        async (command) => {
+          const result = await commands.runProbe(command, environment);
+          return result.ok ? result : err(result.error.detail);
+        },
+        { platform, resources },
+      ),
+    close: async () => {
+      const results = await Promise.allSettled([
+        commands.close(),
+        resources.close(),
+      ]);
+      const failures = results.flatMap((result) =>
+        result.status === "rejected" ? [errorMessage(result.reason)] : [],
+      );
+      return failures.length === 0
+        ? undefined
+        : `Update resource cleanup failed: ${failures.join("; ")}`;
+    },
+  };
+};

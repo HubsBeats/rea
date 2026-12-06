@@ -1,21 +1,25 @@
+import {
+  requireMcpOutput,
+  requireMcpToolError,
+} from "./mcp-verifier-results.mjs";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { parseEvidence } from "../../dist/domain/evidence.js";
 import { webScreenshotSchema } from "../../dist/domain/webScreenshot.js";
-import { comparePngScreenshots } from "../../dist/browser/PngVisualDiff.js";
+import { comparePngScreenshots } from "../../dist/domain/pngVisualDiff.js";
+import { withVerifierCleanup } from "./verifier-cleanup.mjs";
+import { createVerifierCommands } from "./verify-commands.mjs";
+import { completeEvidenceClient } from "./complete-evidence.mjs";
 
 /** Verify a real, large PNG through production CLI and stdio MCP boundaries. */
 export async function verifyLargeScreenshotE2e(endpoint, origin) {
-  const browser = await chromium.connectOverCDP(endpoint);
-  const context = await browser.newContext({
-    viewport: { width: 2048, height: 1536 },
-    deviceScaleFactor: 1,
-  });
+  const commands = await createVerifierCommands();
   const entrypoint = fileURLToPath(new URL("../rea.mjs", import.meta.url));
   const env = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -24,17 +28,32 @@ export async function verifyLargeScreenshotE2e(endpoint, origin) {
   };
   let client;
   let transport;
-  try {
+  let browser;
+  let context;
+  return withVerifierCleanup(async () => {
+    browser = await chromium.connectOverCDP(endpoint);
+    context = await browser.newContext({
+      viewport: { width: 2048, height: 1536 },
+      deviceScaleFactor: 1,
+    });
     const page = await context.newPage();
     await page.goto(`${origin}/screenshot-noise`);
     await page.waitForFunction(() => document.body.dataset.ready === "true");
+    assert.deepEqual(
+      await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.scrollHeight,
+      ]),
+      [2048, 1536],
+      "Noise canvas must fill the intended viewport without document overflow",
+    );
     const targets = await (await fetch(`${endpoint}/json/list`)).json();
     const target = targets.find((value) => value.url === page.url());
     assert.ok(
       target,
       "Owned screenshot page is absent from actual CDP discovery",
     );
-    const { stdout } = await promisify(execFile)(
+    const { stdout } = await commands.exec(
       process.execPath,
       [
         entrypoint,
@@ -62,15 +81,25 @@ export async function verifyLargeScreenshotE2e(endpoint, origin) {
     );
     assert.equal(bytes.readUInt32BE(16), 2048);
     assert.equal(bytes.readUInt32BE(20), 1536);
+    await verifyDefaultScreenshotDelivery({
+      entrypoint,
+      environment: env,
+      endpoint,
+      targetId: target.id,
+      screenshot,
+    });
+    const maxBufferSize = 64 * 1024 * 1024;
     transport = new StdioClientTransport({
       command: process.execPath,
       args: [entrypoint, "mcp"],
-      env,
+      env: { ...env, REA_MCP_MAX_RESPONSE_BYTES: String(maxBufferSize) },
       stderr: "pipe",
       // The SDK defaults to a 10 MiB receive buffer; inline PNG output is larger.
-      maxBufferSize: 64 * 1024 * 1024,
+      maxBufferSize,
     });
-    client = new Client({ name: "browser-screenshot-real-e2e", version: "1" });
+    client = completeEvidenceClient(
+      new Client({ name: "browser-screenshot-real-e2e", version: "1" }),
+    );
     await client.connect(transport);
     const captured = await client.callTool(
       {
@@ -83,13 +112,11 @@ export async function verifyLargeScreenshotE2e(endpoint, origin) {
       { timeout: 60000 },
     );
     assert.notEqual(captured.isError, true, JSON.stringify(captured));
-    const mcpEvidence = parseEvidence({
-      ...captured.structuredContent?.evidence,
-      normalized_result: captured.structuredContent?.result,
-    });
-    const mcpScreenshot = webScreenshotSchema.parse(
-      mcpEvidence.normalized_result,
+    assert.notEqual(captured.structuredContent, undefined);
+    const mcpEvidence = parseEvidence(
+      requireMcpOutput(captured, "capture_web_screenshot"),
     );
+    const mcpScreenshot = mcpEvidence.normalized_result;
     assert.deepEqual(mcpScreenshot.artifact, screenshot.artifact);
     const compared = comparePngScreenshots({
       before: screenshot.artifact,
@@ -102,18 +129,88 @@ export async function verifyLargeScreenshotE2e(endpoint, origin) {
       mocked: false,
       cli: true,
       stdio_mcp: true,
+      default_buffer_recovery: true,
+      complete_export: true,
+      matched_large_buffer: true,
       png_bytes: bytes.byteLength,
     };
+  }, [
+    () => client?.close(),
+    () => transport?.close(),
+    () => context?.close(),
+    () => browser?.close(),
+    () => commands.close(),
+  ]);
+}
+
+const verifyDefaultScreenshotDelivery = async ({
+  entrypoint,
+  environment,
+  endpoint,
+  targetId,
+  screenshot,
+}) => {
+  const workspace = await mkdtemp(join(tmpdir(), "rea-screenshot-delivery-"));
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entrypoint, "mcp"],
+    env: environment,
+    stderr: "pipe",
+  });
+  const client = completeEvidenceClient(
+    new Client({
+      name: "browser-screenshot-default-e2e",
+      version: "1",
+    }),
+  );
+  try {
+    await client.connect(transport);
+    const constrained = await client.callTool(
+      {
+        name: "capture_web_screenshot",
+        arguments: { cdp_endpoint: endpoint, target_id: targetId },
+      },
+      { timeout: 60000 },
+    );
+    assert.equal(constrained.isError, true);
+    assert.equal(
+      requireMcpToolError(constrained)?.details?.resource,
+      "transport",
+    );
+    const reference =
+      requireMcpToolError(constrained)?.details?.reported_limits
+        ?.evidence_reference;
+    assert.equal(reference?.kind, "retained-evidence");
+    await client.ping();
+    const exported = await client.callTool({
+      name: "export_evidence_bundle",
+      arguments: { path: join(workspace, "screenshot-evidence.json") },
+    });
+    assert.notEqual(exported.isError, true, JSON.stringify(exported));
+    const bundle = JSON.parse(
+      await readFile(join(workspace, "screenshot-evidence.json"), "utf8"),
+    );
+    const record = bundle.records.find(
+      (record) => record.evidence_id === reference.evidence_id,
+    );
+    assert.ok(
+      record,
+      "Full screenshot Evidence must remain exportable after the delivery constraint",
+    );
+    const retained = webScreenshotSchema.parse(
+      parseEvidence(record).normalized_result,
+    );
+    assert.deepEqual(retained.artifact, screenshot.artifact);
+    await client.ping();
   } finally {
     try {
-      if (client !== undefined) await client.close();
+      await client.close();
     } finally {
       try {
-        if (transport !== undefined) await transport.close();
+        await transport.close();
       } finally {
-        await context.close();
-        await browser.close();
+        await rm(workspace, { recursive: true, force: true });
       }
     }
   }
-}
+};

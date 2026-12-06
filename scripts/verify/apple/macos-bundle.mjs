@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { createPackageVerifierCommands } from "../../lib/verify-package-commands.mjs";
+import { withVerifierCleanup } from "../../lib/verifier-cleanup.mjs";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import {
   artifactCliEvidence,
@@ -14,11 +13,15 @@ import {
   buildMacosBundleFixture,
   preflightMacosBundleFixture,
 } from "../../fixtures/apple/macos-bundle.mjs";
-
-const exec = promisify(execFile);
+import { verifyDyldEnvironment } from "./dyld-environment.mjs";
+import { verifyDylibResolution } from "./macos-dylib-e2e.mjs";
+import { verifyMachOOccurrences } from "./macho-occurrences.mjs";
+import { verifyNativeProvenance } from "./native-provenance.mjs";
+import { VerifierFixture } from "../../lib/verifier-fixture.mjs";
 
 await preflightMacosBundleFixture();
-const root = await mkdtemp(join(tmpdir(), "rea-macos-bundle-"));
+const fixture = await VerifierFixture.open({ prefix: "rea-macos-bundle-" });
+const root = fixture.path;
 
 /** Bundle roles relative to the application root, independent of the container. */
 const anatomy = (projection, applicationRoot) => {
@@ -63,8 +66,22 @@ const EXPECTED_BUNDLES = [
   ["Contents/XPCServices/Svc.xpc", "xpc-service", "macos-deep", "."],
 ];
 
-try {
-  const { app } = await buildMacosBundleFixture(root);
+const commands = await createPackageVerifierCommands({
+  workspace: {
+    path: root,
+    close: () => fixture.release(),
+  },
+});
+const exec = (command, args) =>
+  commands.exec(command, args, {
+    timeout: 120_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+let report;
+await withVerifierCleanup(async () => {
+  const { app, executable } = await buildMacosBundleFixture(root);
+  const nativeProvenance = await verifyNativeProvenance(app, executable);
+  const machoOccurrences = await verifyMachOOccurrences(app, executable);
   const zip = join(root, "MacFixture.zip");
   await exec("/usr/bin/ditto", ["-c", "-k", "--keepParent", app, zip]);
   const staging = join(root, "dmg-source");
@@ -105,7 +122,25 @@ try {
       input,
     );
     const projection = evidence.normalized_result;
-    assert.equal(evidence.subject?.format, format);
+    const identity = evidence.subject?.identity;
+    // A selected .app directory is named by its complete tree digest;
+    // archives keep their file digest and format.
+    if (format === "directory")
+      assert.deepEqual(
+        {
+          kind: identity?.kind,
+          algorithm: identity?.algorithm,
+          version: identity?.version,
+          sha256: identity?.sha256,
+        },
+        {
+          kind: "directory",
+          algorithm: "rea-directory-tree",
+          version: 1,
+          sha256: inventory.subject?.identity.sha256,
+        },
+      );
+    else assert.equal(identity?.format, format);
     assert.equal(projection.root_format, format);
     assert.deepEqual(projection.platforms, ["macos"]);
     assert.deepEqual(projection.application_roots, [applicationRoot]);
@@ -150,18 +185,21 @@ try {
   assert.deepEqual(anatomies[2], anatomies[0], "DMG anatomy differs");
   const { stdout: attached } = await exec("/usr/bin/hdiutil", ["info"]);
   assert.ok(!attached.includes(dmg), "DMG remained attached after inventory");
+  const dylibs = await verifyDylibResolution(app);
+  const dyldEnvironment = await verifyDyldEnvironment(root);
 
-  process.stdout.write(
-    `${JSON.stringify({
-      ok: true,
-      mocked: false,
-      cli: true,
-      stdio_mcp: true,
-      containers: containers.map(({ format }) => format),
-      bundles: EXPECTED_BUNDLES.length,
-      dmg_detached: true,
-    })}\n`,
-  );
-} finally {
-  await rm(root, { recursive: true, force: true });
-}
+  report = {
+    ok: true,
+    mocked: false,
+    cli: true,
+    stdio_mcp: true,
+    containers: containers.map(({ format }) => format),
+    bundles: EXPECTED_BUNDLES.length,
+    dmg_detached: true,
+    native_provenance: nativeProvenance,
+    macho_occurrences: machoOccurrences,
+    dylib_resolution: dylibs,
+    dyld_environment: dyldEnvironment,
+  };
+}, [() => commands.close()]);
+process.stdout.write(`${JSON.stringify(report)}\n`);

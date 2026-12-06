@@ -2,35 +2,50 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
   PROTOCOL_VERSION_META_KEY,
+  type McpServer,
   type ServerContext,
 } from "@modelcontextprotocol/server";
 
 import type { ClientFeatureAvailability } from "../contracts/toolOutputSchemaPrimitives.js";
-import type { ConnectedClientIdentity } from "../serverIdentity.js";
+import type { ConnectedClientIdentity } from "../process/ServerIdentity.js";
+import { isRecord } from "../kernel/isRecord.js";
 
-/** Client metadata bound to the current SDK request rather than server-global state. */
-export const mcpClientMetadata = (context: {
-  readonly mcpReq: Pick<ServerContext["mcpReq"], "envelope">;
-}) => {
+/** Initialize-scoped client metadata the SDK keeps for a 2025-era connection. */
+export type McpConnectionClientMetadata = Pick<
+  McpServer["server"],
+  "getClientCapabilities" | "getClientVersion" | "getNegotiatedProtocolVersion"
+>;
+
+/**
+ * Client metadata for the current request. A 2026-era request carries it in
+ * its per-request envelope; a 2025-era connection sends no envelope, so its
+ * `initialize` handshake supplies the values.
+ */
+export const mcpClientMetadata = (
+  context: { readonly mcpReq: Pick<ServerContext["mcpReq"], "envelope"> },
+  connection: McpConnectionClientMetadata,
+) => {
   const envelope = context.mcpReq.envelope;
+  // The SDK deprecates these accessors only in favor of the envelope, which
+  // 2025-era requests do not carry; they still return initialize values.
+  const value = (key: string, initialized: () => unknown): unknown =>
+    envelope === undefined ? initialized() : Reflect.get(envelope, key);
   const client = implementation(
-    mcpEnvelopeValue(envelope, CLIENT_INFO_META_KEY),
+    value(CLIENT_INFO_META_KEY, () => connection.getClientVersion()),
   );
-  const protocolVersion = mcpEnvelopeValue(envelope, PROTOCOL_VERSION_META_KEY);
+  const protocolVersion = value(PROTOCOL_VERSION_META_KEY, () =>
+    connection.getNegotiatedProtocolVersion(),
+  );
   return {
     ...(client === undefined ? {} : { client }),
     clientFeatures: capabilityFeatures(
-      mcpEnvelopeValue(envelope, CLIENT_CAPABILITIES_META_KEY),
+      value(CLIENT_CAPABILITIES_META_KEY, () =>
+        connection.getClientCapabilities(),
+      ),
     ),
     ...(typeof protocolVersion === "string" ? { protocolVersion } : {}),
   };
 };
-
-/** Read an SDK-defined metadata key from the SDK's currently opaque envelope type. */
-export const mcpEnvelopeValue = (
-  envelope: ServerContext["mcpReq"]["envelope"],
-  key: string,
-): unknown => (envelope === undefined ? undefined : Reflect.get(envelope, key));
 
 const implementation = (value: unknown): ConnectedClientIdentity | undefined =>
   isRecord(value) &&
@@ -55,6 +70,3 @@ const capabilityFeatures = (value: unknown): ClientFeatureAvailability => {
     sampling: capabilities.sampling !== undefined,
   };
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
