@@ -267,7 +267,7 @@ export function svgGradient(id, g, w, h) {
  * Fills a path with a gradient on a 2D canvas, matching svgGradient.
  * Radial gradients are drawn in a unit space stretched to the box.
  */
-export function fillGradient(ctx, path, g, w, h) {
+export function fillGradient(ctx, path, g, w, h, rule = "nonzero") {
   if (g.type === "radial") {
     const cx = (g.cx ?? 0.5) * w;
     const cy = (g.cy ?? 0.5) * h;
@@ -279,14 +279,14 @@ export function fillGradient(ctx, path, g, w, h) {
     ctx.save();
     ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
     ctx.fillStyle = grad;
-    ctx.fill(local);
+    ctx.fill(local, rule);
     ctx.restore();
     return;
   }
   const grad = ctx.createLinearGradient(...gradientLine(g.angle ?? 180, w, h));
   for (const [o, c, a] of g.stops) grad.addColorStop(o, rgba(c, a ?? 1));
   ctx.fillStyle = grad;
-  ctx.fill(path);
+  ctx.fill(path, rule);
 }
 
 /** CSS preview of a gradient, over a checkerboard unless `checker` is false. */
@@ -350,7 +350,7 @@ export function svgGrainPattern(id, grain) {
 }
 
 /** Fills a path with the grain texture on a 2D canvas. */
-export function fillGrain(ctx, path, grain) {
+export function fillGrain(ctx, path, grain, rule = "nonzero") {
   const { canvas } = grainTexture(grain.seed ?? 1);
   const pattern = ctx.createPattern(canvas, "repeat");
   const k = grainTile(grain) / GRAIN;
@@ -358,6 +358,6 @@ export function fillGrain(ctx, path, grain) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = pattern;
-  ctx.fill(path);
+  ctx.fill(path, rule);
   ctx.restore();
 }

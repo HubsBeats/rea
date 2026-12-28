@@ -68,6 +68,7 @@ const toolbar = new Toolbar(store, actions, $("#toolbar"), {
           w: store.design.width,
           h: store.design.height,
           rotation: 0,
+          mask: null,
           locked: true,
         }),
       );

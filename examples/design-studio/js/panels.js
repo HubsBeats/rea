@@ -3,8 +3,9 @@
 
 import {
   FONT_COMBOS,
+  FRAME_PLACEHOLDER,
   GRAPHICS,
-  STICKERS,
+  STICKER_GROUPS,
   TEMPLATES,
   buildTemplate,
   textPreset,
@@ -16,7 +17,17 @@ import {
   createShape,
   createText,
 } from "./model.js";
-import { SHAPE_KINDS, shapePath } from "./shapes.js";
+import {
+  SHAPE_GROUPS,
+  dashArray,
+  lineHeadPath,
+  linePath,
+  shapeAspect,
+  shapeFillRule,
+  shapeLabel,
+  shapePath,
+  shapeTags,
+} from "./shapes.js";
 import { gradientCss } from "./effects.js";
 import { icon } from "./icons.js";
 import { h, toast } from "./popover.js";
@@ -44,10 +55,99 @@ function readUploads() {
   }
 }
 
-function shapeThumb(kind) {
-  const d = shapePath({ shape: kind, w: 48, h: kind === "arrow" ? 30 : 48 });
-  return `<svg viewBox="0 0 48 48" width="48" height="48"><g transform="translate(0 ${kind === "arrow" ? 9 : 0})"><path d="${d}" fill="#8b8b8b"/></g></svg>`;
+/** Thumbnail box for an aspect ratio, fitted inside 48 x 48. */
+function thumbBox(aspect) {
+  const w = aspect > 1 ? 48 / aspect : 48;
+  const h = w * aspect;
+  return { w, h, x: (48 - w) / 2, y: (48 - h) / 2 };
 }
+
+function shapeThumb(kind, fill = "#8b8b8b") {
+  const b = thumbBox(shapeAspect(kind));
+  const d = shapePath({ shape: kind, w: b.w, h: b.h });
+  return `<svg viewBox="0 0 48 48" width="48" height="48"><g transform="translate(${b.x} ${b.y})"><path d="${d}" fill="${fill}" fill-rule="${shapeFillRule(kind)}"/></g></svg>`;
+}
+
+/** Photo grid layouts: cells as [x, y, w, h] fractions of the page. */
+const GRIDS = [
+  [
+    "2 columns",
+    [
+      [0, 0, 0.5, 1],
+      [0.5, 0, 0.5, 1],
+    ],
+  ],
+  [
+    "2 rows",
+    [
+      [0, 0, 1, 0.5],
+      [0, 0.5, 1, 0.5],
+    ],
+  ],
+  [
+    "3 columns",
+    [
+      [0, 0, 1 / 3, 1],
+      [1 / 3, 0, 1 / 3, 1],
+      [2 / 3, 0, 1 / 3, 1],
+    ],
+  ],
+  [
+    "2 x 2",
+    [
+      [0, 0, 0.5, 0.5],
+      [0.5, 0, 0.5, 0.5],
+      [0, 0.5, 0.5, 0.5],
+      [0.5, 0.5, 0.5, 0.5],
+    ],
+  ],
+  [
+    "1 + 2",
+    [
+      [0, 0, 0.6, 1],
+      [0.6, 0, 0.4, 0.5],
+      [0.6, 0.5, 0.4, 0.5],
+    ],
+  ],
+  [
+    "Hero + 3",
+    [
+      [0, 0, 1, 0.6],
+      [0, 0.6, 1 / 3, 0.4],
+      [1 / 3, 0.6, 1 / 3, 0.4],
+      [2 / 3, 0.6, 1 / 3, 0.4],
+    ],
+  ],
+  [
+    "3 x 3",
+    Array.from({ length: 9 }, (_, i) => [
+      (i % 3) / 3,
+      Math.floor(i / 3) / 3,
+      1 / 3,
+      1 / 3,
+    ]),
+  ],
+];
+
+/** Frame masks offered in the panel: [shape kind, label, aspect]. */
+const FRAMES = [
+  ["rect", "Square", 1],
+  ["rect", "Portrait", 1.25],
+  ["rect", "Landscape", 0.66],
+  ["rounded", "Rounded", 1],
+  ["circle", "Circle", 1],
+  ["arch", "Arch", 1.3],
+  ["squircle", "Squircle", 1],
+  ["blob", "Blob", 1],
+  ["hexagon", "Hexagon", 1],
+  ["diamond", "Diamond", 1],
+  ["heart", "Heart", 1],
+  ["star", "Star", 1],
+  ["seal", "Badge", 1],
+  ["triangle", "Triangle", 1],
+  ["pill", "Pill", 0.45],
+  ["drop", "Drop", 1.25],
+];
 
 /** Side rail and object panel. */
 export class Panels {
@@ -157,7 +257,12 @@ export class Panels {
     const node = h(`button.${className}`, {
       title,
       draggable: "true",
-      onclick: () => this.actions.add(factory(), { keepPosition }),
+      onclick: () => {
+        const made = factory();
+        const frame = this.selectedFrame();
+        if (frame && this.fillFrame(frame, made)) return;
+        this.actions.add(made, { keepPosition });
+      },
     });
     if (typeof content === "string") node.innerHTML = content;
     else node.append(content);
@@ -176,12 +281,55 @@ export class Panels {
     e.preventDefault();
     this.store.setActivePage(pageId);
     const at = this.interactionsView().toPage(pageId, e.clientX, e.clientY);
+    const frame = this.frameAt(e.clientX, e.clientY);
     if (e.dataTransfer.files.length) {
-      this.readFiles(e.dataTransfer.files, at);
+      this.readFiles(e.dataTransfer.files, at, frame);
       return;
     }
-    if (this.dragFactory) this.actions.add(this.dragFactory(), { at });
+    if (this.dragFactory) {
+      const made = this.dragFactory();
+      if (!(frame && this.fillFrame(frame, made)))
+        this.actions.add(made, { at });
+    }
     this.dragFactory = null;
+  }
+
+  /** The frame (masked image) under a screen point, if any. */
+  frameAt(x, y) {
+    for (const node of document.elementsFromPoint(x, y)) {
+      const id = node.closest?.(".el")?.dataset.id;
+      const el = id && this.store.find(id)?.el;
+      if (el) return el.type === "image" && el.mask && !el.locked ? el : null;
+    }
+    return null;
+  }
+
+  /**
+   * The one selected frame, if it is still empty. Clicking an image tile
+   * then fills it; a frame that already holds a photo only takes drops.
+   */
+  selectedFrame() {
+    const sel = this.store.selected;
+    return sel.length === 1 &&
+      sel[0].type === "image" &&
+      sel[0].mask &&
+      sel[0].src === FRAME_PLACEHOLDER
+      ? sel[0]
+      : null;
+  }
+
+  /**
+   * Puts a new image into a frame instead of adding it to the page.
+   * Returns false when `made` is not a single plain image.
+   */
+  fillFrame(frame, made) {
+    const img = Array.isArray(made) ? made : [made];
+    if (img.length !== 1 || img[0].type !== "image" || img[0].mask)
+      return false;
+    this.store.patch([frame.id], { src: img[0].src });
+    this.store.select([frame.id]);
+    toast("Image placed in frame");
+    return true;
   }
 
   interactionsView() {
@@ -252,70 +400,137 @@ export class Panels {
 
   elementsTab() {
     const s = this.scale();
-    const shapes = SHAPE_KINDS.map((kind) =>
-      this.tile(
-        shapeThumb(kind),
-        () =>
-          createShape(kind, {
-            w: 300 * s,
-            h: (kind === "arrow" ? 160 : 300) * s,
-          }),
-        { title: kind },
-      ),
+    const { width: W, height: H } = this.store.design;
+    // Every tile carries search words; the search box hides tiles and
+    // sections with no match.
+    const tagged = (node, words) => (
+      (node.dataset.search = words.toLowerCase()),
+      node
     );
+    const shapeSections = SHAPE_GROUPS.map((g) => [
+      g.label,
+      g.kinds.map((kind) =>
+        tagged(
+          this.tile(
+            shapeThumb(kind),
+            () =>
+              createShape(kind, {
+                w: 300 * s,
+                h: 300 * s * shapeAspect(kind),
+              }),
+            { title: shapeLabel(kind) },
+          ),
+          shapeTags(kind),
+        ),
+      ),
+    ]);
     const lines = [
       ["Line", {}],
       ["Dashed", { dash: "dashed" }],
       ["Dotted", { dash: "dotted" }],
       ["Arrow", { arrowEnd: true }],
-    ].map(([name, props]) => {
-      const el = createLine({ w: 48, h: 12, strokeWidth: 3, ...props });
-      const dash =
-        props.dash === "dashed"
-          ? "9 6"
-          : props.dash === "dotted"
-            ? "0.1 6"
-            : "";
-      const svg = `<svg viewBox="0 0 48 12" width="48" height="12"><path d="M0 6H${el.arrowEnd ? 40 : 48}" stroke="#555" stroke-width="3" stroke-linecap="round" stroke-dasharray="${dash}"/>${el.arrowEnd ? '<path d="M38 0 48 6 38 12z" fill="#555"/>' : ""}</svg>`;
-      return this.tile(
-        svg,
-        () =>
-          createLine({ w: 500 * s, h: 30 * s, strokeWidth: 8 * s, ...props }),
-        { title: name },
+      ["Double arrow", { arrowEnd: true, arrowStart: true }],
+      ["Dashed arrow", { dash: "dashed", arrowEnd: true }],
+      ["Dotted arrow", { dash: "dotted", arrowEnd: true }],
+      ["Thick line", { thick: true }],
+    ].map(([name, { thick, ...props }]) => {
+      const el = createLine({
+        w: 48,
+        h: 12,
+        strokeWidth: thick ? 6 : 2.5,
+        ...props,
+      });
+      const head = lineHeadPath(el);
+      const svg = `<svg viewBox="0 0 48 12" width="48" height="12"><path d="${linePath(el)}" stroke="#555" stroke-width="${el.strokeWidth}" stroke-linecap="${props.dash === "dotted" ? "round" : "butt"}" stroke-dasharray="${dashArray(el).join(" ")}"/>${head ? `<path d="${head}" fill="#555"/>` : ""}</svg>`;
+      return tagged(
+        this.tile(
+          svg,
+          () =>
+            createLine({
+              w: 500 * s,
+              h: 30 * s,
+              strokeWidth: (thick ? 20 : 8) * s,
+              ...props,
+            }),
+          { title: name },
+        ),
+        `${name} line arrow divider`,
       );
     });
-    const graphics = GRAPHICS.map((g) =>
-      this.tile(
-        `<img src="${g.src}" alt="${g.name}">`,
-        () => createImage(g.src, { w: 400 * s, h: 400 * s }),
-        { title: g.name },
+    const graphicGroups = new Map();
+    for (const g of GRAPHICS) {
+      const tile = tagged(
+        this.tile(
+          `<img src="${g.src}" alt="${g.name}">`,
+          () => createImage(g.src, { w: 400 * s, h: 400 * s }),
+          { title: g.name },
+        ),
+        `${g.name} ${g.group} graphic illustration`,
+      );
+      if (!graphicGroups.has(g.group)) graphicGroups.set(g.group, []);
+      graphicGroups.get(g.group).push(tile);
+    }
+    const stickerSections = STICKER_GROUPS.map((g) => [
+      `Stickers: ${g.name.toLowerCase()}`,
+      g.emoji.map((e) =>
+        tagged(
+          this.tile(
+            `<span class="sticker">${e}</span>`,
+            () =>
+              createText({
+                text: e,
+                fontSize: 200 * s,
+                w: 260 * s,
+                lineHeight: 1.2,
+              }),
+            { title: "Sticker" },
+          ),
+          `${g.name} sticker emoji ${e}`,
+        ),
       ),
-    );
-    const stickers = STICKERS.map((e) =>
-      this.tile(
-        `<span class="sticker">${e}</span>`,
-        () =>
-          createText({
-            text: e,
-            fontSize: 200 * s,
-            w: 260 * s,
-            lineHeight: 1.2,
-          }),
-        { title: "Sticker" },
-      ),
-    );
-    const frames = this.tile(
-      `<div class="frame-thumb">${icon("image", 28)}</div>`,
-      () =>
-        createShape("rounded", {
-          w: 500 * s,
-          h: 500 * s,
-          fill: "#e6e6e6",
-          radius: 24 * s,
-        }),
-      { title: "Placeholder frame" },
-    );
-    const { width: W, height: H } = this.store.design;
+    ]);
+    const frames = FRAMES.map(([mask, label, aspect]) => {
+      const b = thumbBox(aspect);
+      const d = shapePath({ shape: mask, w: b.w, h: b.h });
+      const thumb = `<svg viewBox="0 0 48 48" width="48" height="48"><g transform="translate(${b.x} ${b.y})"><path d="${d}" fill="#c9ced8" fill-rule="${shapeFillRule(mask)}"/></g><g transform="translate(16 17)" fill="#8f96a3"><circle cx="11" cy="4" r="2.5"/><path d="M0 14l6-8 4 5 3-3 5 6z"/></g></svg>`;
+      return tagged(
+        this.tile(
+          thumb,
+          () => {
+            const w = (aspect > 1 ? 500 / aspect : 500) * s;
+            return createImage(FRAME_PLACEHOLDER, { w, h: w * aspect, mask });
+          },
+          { title: `${label} frame` },
+        ),
+        `${label} frame photo image mask`,
+      );
+    });
+    const grids = GRIDS.map(([name, cells]) => {
+      const gap = 0.012;
+      const thumb = `<svg viewBox="0 0 48 48" width="48" height="48">${cells
+        .map(
+          ([x, y, w, hh]) =>
+            `<rect x="${x * 48 + 1}" y="${y * 48 + 1}" width="${w * 48 - 2}" height="${hh * 48 - 2}" rx="1.5" fill="#c9ced8"/>`,
+        )
+        .join("")}</svg>`;
+      return tagged(
+        this.tile(
+          thumb,
+          () =>
+            cells.map(([x, y, w, hh]) =>
+              createImage(FRAME_PLACEHOLDER, {
+                x: (x + gap / 2) * W,
+                y: (y + (gap / 2) * (W / H)) * H,
+                w: (w - gap) * W,
+                h: (hh - gap * (W / H)) * H,
+                mask: "rect",
+              }),
+            ),
+          { title: `${name} grid`, keepPosition: true },
+        ),
+        `${name} grid collage layout photo frame`,
+      );
+    });
     const overlays = [
       [
         "Bottom fade",
@@ -414,15 +629,53 @@ export class Panels {
         { title: "Film grain", keepPosition: true },
       ),
     );
+    overlays.forEach((t) => tagged(t, `${t.title} overlay gradient fade`));
+    const sections = [
+      ["Shapes", shapeSections[0][1]],
+      ["Lines", lines],
+      ["Frames", frames, "Drop a photo onto a frame to fill it."],
+      ["Grids", grids, "Adds a photo grid that fills the page."],
+      ...shapeSections.slice(1),
+      ...[...graphicGroups].map(([group, tiles]) => [
+        `Graphics: ${group.toLowerCase()}`,
+        tiles,
+        null,
+        "big",
+      ]),
+      ...stickerSections,
+      ["Overlays", overlays],
+    ].map(([title, tiles, note, size]) =>
+      this.section(
+        title,
+        note ? h("p.muted", {}, note) : null,
+        h(`div.tile-grid${size ? `.${size}` : ""}`, {}, tiles),
+      ),
+    );
+    const empty = h(
+      "p.muted.no-results",
+      { hidden: true },
+      "No elements match.",
+    );
+    const filter = (q) => {
+      let any = false;
+      for (const section of sections) {
+        let shown = 0;
+        for (const t of section.querySelectorAll("[data-search]")) {
+          const hit = !q || t.dataset.search.includes(q);
+          t.hidden = !hit;
+          shown += hit ? 1 : 0;
+        }
+        section.hidden = shown === 0;
+        any ||= shown > 0;
+      }
+      empty.hidden = any;
+    };
     return h(
       "div",
       {},
-      this.section("Overlays", h("div.tile-grid", {}, overlays)),
-      this.section("Shapes", h("div.tile-grid", {}, shapes)),
-      this.section("Lines", h("div.tile-grid", {}, lines)),
-      this.section("Graphics", h("div.tile-grid.big", {}, graphics)),
-      this.section("Stickers", h("div.tile-grid", {}, stickers)),
-      this.section("Frames", h("div.tile-grid", {}, frames)),
+      this.search("Search elements", (q) => filter(q.trim())),
+      empty,
+      ...sections,
     );
   }
 
@@ -573,7 +826,7 @@ export class Panels {
   }
 
   /** Reads image files to data URLs, saves them, and adds them to the page. */
-  readFiles(files, at) {
+  readFiles(files, at, frame = null) {
     for (const file of [...files].filter((f) => f.type.startsWith("image/"))) {
       const reader = new FileReader();
       reader.onload = () => {
@@ -604,7 +857,10 @@ export class Panels {
             toast(
               "Browser storage is full; the upload is only in this design.",
             );
-          this.actions.add(createImage(src, { w, h: hgt }), at ? { at } : {});
+          const made = createImage(src, { w, h: hgt });
+          if (!(frame && this.fillFrame(frame, made)))
+            this.actions.add(made, at ? { at } : {});
+          frame = null;
           if (this.tab === "uploads") this.renderPanel();
         };
         img.src = reader.result;

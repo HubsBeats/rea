@@ -1198,11 +1198,8 @@ body.editor {
 }
 
 .grain-thumb {
-  background: repeating-radial-gradient(
-      circle at 30% 30%,
-      #0000 0 1px,
-      #0004 1px 2px
-    ),
+  background:
+    repeating-radial-gradient(circle at 30% 30%, #0000 0 1px, #0004 1px 2px),
     #8a8f99;
 }
 
@@ -1499,4 +1496,38 @@ body.editor {
   color: var(--muted);
   font-family: Inter, sans-serif;
   font-size: 11px;
+}
+
+.mask-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 40px);
+  gap: 6px;
+}
+
+.mask-btn {
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: #6b7280;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+}
+
+.mask-btn:hover {
+  background: var(--line-2);
+}
+
+.mask-btn.active {
+  outline: 2px solid var(--brand);
+  color: #111;
+}
+
+.tile[hidden],
+.panel-section[hidden] {
+  display: none;
+}
+
+.no-results {
+  margin: 12px 0;
 }
