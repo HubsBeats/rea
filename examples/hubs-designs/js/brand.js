@@ -3,10 +3,11 @@
 // browser's localStorage and can be exported and imported as JSON. Built-in
 // kits ship with the app; editing one saves a local copy that can be reset.
 
+import "./migrate.js";
 import { clone, uid } from "./model.js";
 
-const KEY = "pixelpad:brands";
-const ACTIVE_KEY = "pixelpad:brand";
+const KEY = "hubs-designs:brands";
+const ACTIVE_KEY = "hubs-designs:brand";
 
 /**
  * Drill Design: the reel and cover theme first used on "Never knew you like
@@ -263,7 +264,7 @@ export function createBrand(name = "New brand kit") {
 export function importBrand(text) {
   const kit = JSON.parse(text);
   if (!kit || typeof kit !== "object" || !Array.isArray(kit.colors))
-    throw new Error("Not a Pixelpad brand kit file.");
+    throw new Error("Not a Hubs Designs brand kit file.");
   const base = createBrand(kit.name || "Imported kit");
   const merged = { ...base, ...kit };
   if (!merged.id || listBrands().some((k) => k.id === merged.id)) {

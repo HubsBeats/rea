@@ -1,4 +1,4 @@
-"""Builds a one-document version of Pixelpad for single-link hosting.
+"""Builds a one-document version of Hubs Designs for single-link hosting.
 
 Usage: python3 build-single.py OUT_DIR
 Writes OUT_DIR/index.html (home + editor markup, no document wrapper) and
@@ -22,7 +22,7 @@ def body(name, cls):
 
 
 fonts = re.search(r'(<link\s+rel="stylesheet"\s+href="https://fonts[^>]*>)', (root / "editor.html").read_text(), re.S).group(1)
-page = f"""<title>Pixelpad</title>
+page = f"""<title>Hubs Designs</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 {fonts}

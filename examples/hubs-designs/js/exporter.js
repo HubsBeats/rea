@@ -346,7 +346,7 @@ export async function exportDesign(
     const blob = new Blob([JSON.stringify(design, null, 2)], {
       type: "application/json",
     });
-    await saveFile(blob, `${name}.pixelpad.json`);
+    await saveFile(blob, `${name}.hubs-designs.json`);
     return;
   }
   const mime = format === "jpg" ? "image/jpeg" : "image/png";
