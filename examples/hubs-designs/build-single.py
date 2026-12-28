@@ -23,6 +23,8 @@ def body(name, cls):
 
 fonts = re.search(r'(<link\s+rel="stylesheet"\s+href="https://fonts[^>]*>)', (root / "editor.html").read_text(), re.S).group(1)
 page = f"""<title>Hubs Designs</title>
+<meta name="color-scheme" content="dark light" />
+<script src="js/theme.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 {fonts}

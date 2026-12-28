@@ -103,6 +103,25 @@ try {
     await shot("01-home");
   });
 
+  await step("opens in dark mode and the toggle is remembered", async () => {
+    const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+    assert.equal(await theme(), "dark");
+    assert.equal(await page.locator(".avatar-home").count(), 0);
+    await page.click(".home-header .theme-toggle");
+    assert.equal(await theme(), "light");
+    await page.reload();
+    assert.equal(await theme(), "light");
+    await page.click(".home-header .theme-toggle");
+    assert.equal(await theme(), "dark");
+    await page.goto(`${base}/editor.html?preset=album`);
+    await page.waitForSelector(".page-frame");
+    assert.equal(await theme(), "dark");
+    assert.equal(await page.locator(".topbar .avatar").count(), 0);
+    await shot("01b-editor-dark");
+    await page.goto(`${base}/index.html`);
+    await page.waitForSelector("#template-grid .design-card");
+  });
+
   await step("creating a design opens the editor", async () => {
     await page.click(".category >> nth=0");
     await page.waitForSelector(".page-frame");
