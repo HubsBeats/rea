@@ -103,7 +103,7 @@ function fileMenu() {
       store.replace({ ...design, id: store.design.id });
       toast("Design imported");
     } catch {
-      toast("That file is not a Pixelpad design.");
+      toast("That file is not a Hubs Designs design.");
     }
   });
   document.body.append(importInput);
@@ -496,7 +496,7 @@ function scheduleSave() {
 function renderChrome() {
   if (document.activeElement !== titleInput)
     titleInput.value = store.design.title;
-  document.title = `${store.design.title} - Pixelpad`;
+  document.title = `${store.design.title} - Hubs Designs`;
   $("#undo").disabled = !store.past.length;
   $("#redo").disabled = !store.future.length;
   const pct = Math.round(store.zoom * 100);
@@ -535,4 +535,4 @@ requestAnimationFrame(() => {
 });
 
 // Exposed for debugging and the smoke test.
-window.pixelpad = { store, actions, view };
+window.hubsDesigns = { store, actions, view };

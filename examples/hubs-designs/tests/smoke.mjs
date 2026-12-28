@@ -1,5 +1,5 @@
-// End-to-end smoke test for the Pixelpad editor.
-// Usage: node examples/design-studio/tests/smoke.mjs [--shots DIR]
+// End-to-end smoke test for the Hubs Designs editor.
+// Usage: node examples/hubs-designs/tests/smoke.mjs [--shots DIR]
 // Serves the app on a local port, drives it with Playwright's Chromium and
 // checks the main editing flows.
 
@@ -57,8 +57,8 @@ page.on(
 );
 
 const state = () =>
-  page.evaluate(() => JSON.parse(JSON.stringify(window.pixelpad.store.design)));
-const selection = () => page.evaluate(() => window.pixelpad.store.selection);
+  page.evaluate(() => JSON.parse(JSON.stringify(window.hubsDesigns.store.design)));
+const selection = () => page.evaluate(() => window.hubsDesigns.store.selection);
 const shot = async (name) =>
   shots && page.screenshot({ path: join(shots, `${name}.png`) });
 const box = (sel) => page.locator(sel).first().boundingBox();
@@ -72,6 +72,30 @@ async function step(name, fn) {
 if (shots) await mkdir(shots, { recursive: true });
 
 try {
+  await step("work saved under the old Pixelpad name carries over", async () => {
+    await page.goto(`${base}/index.html`);
+    await page.evaluate(async () => {
+      const { createDesign } = await import("./js/model.js");
+      const d = createDesign({ width: 1080, height: 1080, title: "Old cover" });
+      localStorage.setItem(`pixelpad:design:${d.id}`, JSON.stringify(d));
+      localStorage.setItem(
+        "pixelpad:designs",
+        JSON.stringify([{ id: d.id, title: d.title, updatedAt: Date.now() }]),
+      );
+      localStorage.setItem("pixelpad:uploads", "[]");
+    });
+    await page.reload();
+    await page.waitForSelector(".design-card");
+    assert.ok(
+      (await page.textContent("body")).includes("Old cover"),
+      "the old design is listed",
+    );
+    const keys = await page.evaluate(() => Object.keys(localStorage));
+    assert.ok(!keys.some((k) => k.startsWith("pixelpad:")), "old keys moved");
+    assert.ok(keys.includes("hubs-designs:designs"));
+    await page.evaluate(() => localStorage.clear());
+  });
+
   await step("home page lists presets and templates", async () => {
     await page.goto(`${base}/index.html`);
     assert.equal(await page.locator(".category").count(), 10);
@@ -151,12 +175,12 @@ try {
   await step("in-place text editing", async () => {
     const b = await box(".el[data-type=text]");
     await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
-    await page.keyboard.type("Hello Pixelpad");
+    await page.keyboard.type("Hello Hubs Designs");
     await page.mouse.click(
       b.x + b.width / 2,
       b.y - 60 > 120 ? b.y - 60 : b.y + b.height + 40,
     );
-    assert.equal((await state()).pages[0].elements[0].text, "Hello Pixelpad");
+    assert.equal((await state()).pages[0].elements[0].text, "Hello Hubs Designs");
   });
 
   await step("keyboard shortcuts add and rotate shapes", async () => {
@@ -338,7 +362,7 @@ try {
     const id = (await state()).pages[0].elements.find(
       (e) => e.text === "NEVER KNEW YOU",
     ).id;
-    await page.evaluate((i) => window.pixelpad.store.select([i]), id);
+    await page.evaluate((i) => window.hubsDesigns.store.select([i]), id);
     await page.click('button[aria-label="Effects"]');
     await page.click(".effect-preset >> text=None");
     let el = (await state()).pages[0].elements.find((e) => e.id === id);
@@ -357,7 +381,7 @@ try {
   await step(
     "overlay gradients and blend modes render and export",
     async () => {
-      await page.evaluate(() => window.pixelpad.store.select([]));
+      await page.evaluate(() => window.hubsDesigns.store.select([]));
       await page.click('button:has-text("Elements")');
       await page.click('.tile[title="Vignette"]');
       const d = await state();
@@ -373,7 +397,7 @@ try {
       assert.equal((await state()).pages[0].elements.at(-1).blend, "multiply");
       const size = await page.evaluate(async () => {
         const { renderPage } = await import("./js/exporter.js");
-        const { store } = window.pixelpad;
+        const { store } = window.hubsDesigns;
         const c = await renderPage(store.design, store.design.pages[0], 1);
         return [c.width, c.height];
       });
@@ -478,7 +502,7 @@ try {
     assert.ok(els.at(-1).arrowStart && els.at(-1).arrowEnd);
     await page.evaluate(async () => {
       const { renderPage } = await import("./js/exporter.js");
-      const { store } = window.pixelpad;
+      const { store } = window.hubsDesigns;
       await renderPage(store.design, store.design.pages[0], 0.25);
     });
     await shot("12-elements");

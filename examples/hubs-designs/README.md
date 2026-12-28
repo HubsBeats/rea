@@ -1,26 +1,47 @@
-# Pixelpad: a Canva-style design editor
+# Hubs Designs: a Canva-style design editor
 
-Pixelpad is an original, dependency-free web app that recreates the look, feel
+Hubs Designs is the artwork and design studio for Hubs Beats releases. It
+is an original, dependency-free web app that recreates the look, feel
 and core editing behaviour of an online graphic design editor in the style of
 Canva. It was built as an REA case study: study a product's public UI and
 behaviour, then rebuild the feature set with your own code.
 
-Pixelpad uses no Canva source code, logos, trademarks, templates or stock
+Hubs Designs uses no Canva source code, logos, trademarks, templates or stock
 assets. The branding is a placeholder, every icon, illustration and template
 is drawn in code in this folder, and fonts come from Google Fonts (SIL Open
 Font License).
 
 ## Run it
 
+### On Windows: RUN HUBS DESIGNS
+
+Install once by pasting this line into PowerShell (no admin needed):
+
+```powershell
+irm https://raw.githubusercontent.com/HubsBeats/rea/main/examples/hubs-designs/windows/install.ps1 | iex
+```
+
+Then type `RUN HUBS DESIGNS` in a Command Prompt, PowerShell window or the
+Win+R box. It serves the app at http://localhost:8080 and opens it in your
+browser; close the small "Hubs Designs" window to stop it. Type
+`RUN HUBS DESIGNS UPDATE` to download the latest version. Everything lives
+in `%LOCALAPPDATA%\HubsDesigns`, and `run.cmd` there in `bin\` is the
+command itself.
+
+### Anywhere else
+
 Any static file server works. From the repository root:
 
 ```bash
-python3 -m http.server 8080 --directory examples/design-studio
+python3 -m http.server 8080 --directory examples/hubs-designs
 # then open http://localhost:8080
 ```
 
 There is no build step and nothing to install. Designs, uploads and
-thumbnails are saved in the browser's `localStorage`.
+thumbnails are saved in the browser's `localStorage`. The app was called
+Pixelpad before; `js/migrate.js` moves work saved under the old name to the
+new one the first time Hubs Designs opens, and design files exported as
+`.pixelpad.json` still import (new exports are `.hubs-designs.json`).
 
 ## What it does
 
@@ -146,13 +167,14 @@ thumbnails are saved in the browser's `localStorage`.
 ## Tests
 
 `tests/smoke.mjs` serves the app, drives it with Playwright's Chromium and
-checks 25 end-to-end flows (adding, moving with guides, resizing, rotating,
-text editing, toolbar changes, layers, drawing, templates, pages, resize,
-PNG download, Present, autosave, reel template, text effects, overlays,
-blend modes, brand kits and film grain):
+checks 27 end-to-end flows (carrying over work saved under the old name,
+adding, moving with guides, resizing, rotating, text editing, toolbar
+changes, layers, drawing, templates, pages, resize, PNG download, Present,
+autosave, reel template, text effects, overlays, blend modes, brand kits,
+film grain and the Elements library):
 
 ```bash
-node examples/design-studio/tests/smoke.mjs --shots /tmp/pixelpad-shots
+node examples/hubs-designs/tests/smoke.mjs --shots /tmp/hubs-designs-shots
 ```
 
 ## How REA fits in
@@ -176,13 +198,13 @@ rea observe-web-execution http://127.0.0.1:9222 TARGET_ID --observation-ms 10000
 layout and control inventory), `observe-web-execution` shows which code runs
 while you perform an action such as dragging an element, and the
 screenshot tools let you compare your rebuild against the original with
-`compare-web-screenshots`. The same commands were run against Pixelpad
+`compare-web-screenshots`. The same commands were run against Hubs Designs
 itself to check the workflow end to end. Use what you learn to understand
 behaviour, and keep the implementation, branding and assets your own.
 
 ## One-link hosting
 
-`python3 examples/design-studio/build-single.py OUT_DIR` builds a version
+`python3 examples/hubs-designs/build-single.py OUT_DIR` builds a version
 where the home screen and editor share one document, for hosts that serve a
 single page (such as a claude.ai artifact). There, downloads go through the
 host's save prompt when it offers one.

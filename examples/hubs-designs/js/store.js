@@ -1,9 +1,10 @@
 // Editor state: the design, selection, undo history and local persistence.
 
+import "./migrate.js";
 import { clone, createDesign } from "./model.js";
 
-const INDEX_KEY = "pixelpad:designs";
-const designKey = (id) => `pixelpad:design:${id}`;
+const INDEX_KEY = "hubs-designs:designs";
+const designKey = (id) => `hubs-designs:design:${id}`;
 const HISTORY_LIMIT = 100;
 
 function readJson(key, fallback) {
@@ -205,7 +206,7 @@ export class Store {
   }
 }
 
-const NAV_KEY = "pixelpad:nav";
+const NAV_KEY = "hubs-designs:nav";
 
 function rememberNav(search) {
   try {

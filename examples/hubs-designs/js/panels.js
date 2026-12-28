@@ -1,6 +1,7 @@
 // Left side rail and the object panel (templates, elements, text,
 // uploads, draw, layers and projects).
 
+import "./migrate.js";
 import {
   FONT_COMBOS,
   FRAME_PLACEHOLDER,
@@ -45,7 +46,7 @@ const TABS = [
   { id: "projects", label: "Projects", icon: "folder" },
 ];
 
-const UPLOADS_KEY = "pixelpad:uploads";
+const UPLOADS_KEY = "hubs-designs:uploads";
 
 function readUploads() {
   try {
