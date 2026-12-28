@@ -1,6 +1,12 @@
 // Rasterises pages to a 2D canvas for PNG/JPG download and thumbnails.
 
-import { dashArray, lineHeadPath, linePath, shapePath } from "./shapes.js";
+import {
+  dashArray,
+  lineHeadPath,
+  linePath,
+  shapeFillRule,
+  shapePath,
+} from "./shapes.js";
 import {
   distressTexture,
   distressTile,
@@ -192,6 +198,10 @@ async function drawImage(ctx, el) {
   const scale = Math.max(el.w / img.naturalWidth, el.h / img.naturalHeight);
   const sw = el.w / scale;
   const sh = el.h / scale;
+  if (el.mask) {
+    const d = shapePath({ ...el, shape: el.mask, radius: undefined });
+    ctx.clip(new Path2D(d), shapeFillRule(el.mask));
+  }
   ctx.filter = `brightness(${el.brightness ?? 100}%) contrast(${el.contrast ?? 100}%) saturate(${el.saturation ?? 100}%) blur(${el.blur ?? 0}px)`;
   ctx.drawImage(
     img,
@@ -210,11 +220,13 @@ async function drawImage(ctx, el) {
 function drawVector(ctx, el) {
   if (el.type === "shape") {
     const path = new Path2D(shapePath(el));
-    if (el.grain) fillGrain(ctx, path, el.grain);
-    else if (el.gradient) fillGradient(ctx, path, el.gradient, el.w, el.h);
+    const rule = shapeFillRule(el.shape);
+    if (el.grain) fillGrain(ctx, path, el.grain, rule);
+    else if (el.gradient)
+      fillGradient(ctx, path, el.gradient, el.w, el.h, rule);
     else {
       ctx.fillStyle = el.fill;
-      ctx.fill(path);
+      ctx.fill(path, rule);
     }
     if (el.strokeWidth) {
       ctx.strokeStyle = el.stroke;

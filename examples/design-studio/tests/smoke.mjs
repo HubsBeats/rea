@@ -181,7 +181,7 @@ try {
 
   await step("elements panel shape fill and position", async () => {
     await page.click("[data-tab=elements]");
-    await page.click(".tile[title=star]");
+    await page.click('.tile[title="Star"]');
     await page.click("button[aria-label='Fill color']");
     await page.click(".popover .swatch[title='#ffde59']");
     assert.equal((await state()).pages[0].elements.at(-1).fill, "#ffde59");
@@ -441,6 +441,47 @@ try {
       await page.locator(`.el[data-id="${els.at(-1).id}"] pattern`).count(),
       1,
     );
+  });
+
+  await step("elements library: search, frames, grids and arrows", async () => {
+    const panel = ".panel-scroll";
+    assert.ok((await page.locator(`${panel} .tile`).count()) > 250);
+    await page.fill(`${panel} .search`, "vinyl");
+    assert.ok(
+      (await page.locator(`${panel} .tile:visible`).count()) >= 2,
+      "vinyl matches a shape and a graphic",
+    );
+    await page.fill(`${panel} .search`, "zzzz");
+    await page.waitForSelector(`${panel} .no-results:visible`);
+    await page.fill(`${panel} .search`, "");
+    const before = (await state()).pages[0].elements.length;
+    await page.click('.tile[title="Circle frame"]');
+    let els = (await state()).pages[0].elements;
+    const frame = els.at(-1);
+    assert.equal(frame.mask, "circle");
+    assert.match(
+      await page
+        .locator(`.el[data-id="${frame.id}"] img`)
+        .evaluate((n) => n.style.clipPath),
+      /path/,
+    );
+    await page.click('.tile[title="Sun"]');
+    els = (await state()).pages[0].elements;
+    assert.equal(els.length, before + 1, "a graphic fills the selected frame");
+    assert.notEqual(els.at(-1).src, frame.src);
+    await page.click('.tile[title="Vinyl"]');
+    await page.click('.tile[title="2 x 2 grid"]');
+    els = (await state()).pages[0].elements;
+    assert.equal(els.slice(-4).filter((e) => e.mask === "rect").length, 4);
+    await page.click('.tile[title="Double arrow"]');
+    els = (await state()).pages[0].elements;
+    assert.ok(els.at(-1).arrowStart && els.at(-1).arrowEnd);
+    await page.evaluate(async () => {
+      const { renderPage } = await import("./js/exporter.js");
+      const { store } = window.pixelpad;
+      await renderPage(store.design, store.design.pages[0], 0.25);
+    });
+    await shot("12-elements");
   });
 
   assert.deepEqual(errors, [], `no page errors: ${errors.join("\n")}`);

@@ -37,7 +37,8 @@ thumbnails are saved in the browser's `localStorage`.
   design JSON, delete), Resize (presets or custom, with content scaling),
   undo/redo, save status, editable title, Present and Share.
 - Left rail with a collapsible object panel: Design (templates), Elements
-  (15 shapes, lines and arrows, illustrations, stickers, frames), Text
+  (searchable: 60 shapes, lines and arrows, 52 illustrations, 108 stickers,
+  photo frames and grids, overlays), Text
   (heading/subheading/body and font combinations), Uploads (file picker or
   drag-and-drop), Draw (pen, marker, highlighter), Layers and Projects.
 - Contextual toolbar that changes with the selection: font picker with
@@ -185,3 +186,24 @@ behaviour, and keep the implementation, branding and assets your own.
 where the home screen and editor share one document, for hosts that serve a
 single page (such as a claude.ai artifact). There, downloads go through the
 host's save prompt when it offers one.
+
+**Elements library**
+
+- Search box over every element (names and tags such as "music", "badge",
+  "arrow").
+- 60 shapes in five groups: basic shapes, polygons and stars, arrows,
+  callouts and labels, and symbols and icons (music notes, vinyl, play,
+  location pin, mail, calendar and more). All are recolorable vector
+  shapes; shapes with holes use the even-odd fill rule on screen and in
+  exports.
+- Lines: solid, dashed, dotted, thick, single and double arrows (the toolbar
+  gets an "arrow start" toggle).
+- 52 original illustrations grouped as music, abstract, hand-drawn, nature
+  and badges ("out now", "new single", "live", "coming soon" and more).
+- 108 emoji stickers in seven groups.
+- Frames: 16 shapes (square, portrait, circle, arch, blob, heart, star,
+  badge and more) that crop an image. Drop a photo or a graphic on a frame,
+  or click an image tile while an empty frame is selected, to fill it. The
+  image toolbar's "Frame shape" picker changes or removes the crop.
+- Grids: 7 photo layouts (columns, rows, 2 x 2, 1 + 2, hero + 3, 3 x 3)
+  made of frames that fill the page.

@@ -1,7 +1,13 @@
 // Renders pages and elements as DOM, and the unscaled selection overlay.
 
 import { backgroundCss } from "./model.js";
-import { dashArray, lineHeadPath, linePath, shapePath } from "./shapes.js";
+import {
+  dashArray,
+  lineHeadPath,
+  linePath,
+  shapeFillRule,
+  shapePath,
+} from "./shapes.js";
 import { icon } from "./icons.js";
 import { styleTextEffects, svgGradient, svgGrainPattern } from "./effects.js";
 
@@ -66,6 +72,10 @@ function buildContent(el) {
     img.crossOrigin = "anonymous";
     img.style.filter = imageFilter(el);
     img.style.transform = flip;
+    if (el.mask) {
+      const d = shapePath({ ...el, shape: el.mask, radius: undefined });
+      img.style.clipPath = `path(${shapeFillRule(el.mask)}, "${d}")`;
+    }
     return img;
   }
   const box = el.type === "path" ? svg(el.ow, el.oh) : svg(el.w, el.h);
@@ -88,6 +98,7 @@ function buildContent(el) {
     box.append(
       pathNode(shapePath(el), {
         fill,
+        "fill-rule": shapeFillRule(el.shape),
         stroke: el.strokeWidth ? el.stroke : "none",
         "stroke-width": el.strokeWidth,
       }),

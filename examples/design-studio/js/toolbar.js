@@ -5,6 +5,23 @@ import { icon } from "./icons.js";
 import { closePopover, colorPicker, h, openPopover } from "./popover.js";
 import { BLEND_MODES, defaultGradient, gradientCss } from "./effects.js";
 import { activeBrand } from "./brand.js";
+import { shapeFillRule, shapePath } from "./shapes.js";
+
+/** Shapes an image can be framed in, from the toolbar. */
+const FRAME_MASKS = [
+  "rect",
+  "rounded",
+  "circle",
+  "arch",
+  "squircle",
+  "blob",
+  "hexagon",
+  "diamond",
+  "heart",
+  "star",
+  "seal",
+  "pill",
+];
 
 /** Text effect presets: each returns the effect fields for a text element. */
 const TEXT_EFFECTS = [
@@ -698,6 +715,14 @@ export class Toolbar {
           { active: el.arrowEnd, text: "Arrow" },
         ),
       );
+      controls.push(
+        btn(
+          "Arrow start",
+          "chevronLeft",
+          () => this.set({ arrowStart: !el.arrowStart }),
+          { active: !!el.arrowStart, text: "Start" },
+        ),
+      );
     } else {
       controls.push(this.flipButton());
     }
@@ -742,6 +767,39 @@ export class Toolbar {
         "Adjust",
       ),
       this.flipButton(),
+      this.popoverButton(
+        "Frame shape",
+        "image",
+        () =>
+          h(
+            "div.panel-pop",
+            {},
+            h("h4", {}, "Frame shape"),
+            h(
+              "div.mask-grid",
+              {},
+              h(
+                "button.mask-btn",
+                {
+                  class: `mask-btn${el.mask ? "" : " active"}`,
+                  title: "No frame",
+                  onclick: () => (this.set({ mask: null }), closePopover()),
+                },
+                "None",
+              ),
+              ...FRAME_MASKS.map((m) =>
+                h("button.mask-btn", {
+                  class: `mask-btn${el.mask === m ? " active" : ""}`,
+                  title: m,
+                  "aria-label": `${m} frame`,
+                  onclick: () => (this.set({ mask: m }), closePopover()),
+                  html: `<svg viewBox="0 0 28 28" width="28" height="28"><path d="${shapePath({ shape: m, w: 28, h: 28 })}" fill="currentColor" fill-rule="${shapeFillRule(m)}"/></svg>`,
+                }),
+              ),
+            ),
+          ),
+        el.mask ? "Frame" : "Crop to shape",
+      ),
       btn(
         "Set as background",
         "image",
